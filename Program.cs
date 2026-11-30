@@ -25,10 +25,12 @@ builder.Services.AddWalletServices(builder.Configuration);
 builder.Services.AddAuthServices();
 builder.Services.AddWebClientCors(builder.Configuration);
 builder.Services.AddJwtAuthentication(builder.Configuration);
+builder.Services.AddAppHealthChecks();
 
 var app = builder.Build();
 
-app.UseExceptionHandler(); // en başta: sonraki tüm middleware'lerin hatalarını yakalar
+app.UseRequestLogging();   // en dışta: hata yakalayıcının döndürdüğü 500 dahil her isteğin sonucunu loglar
+app.UseExceptionHandler(); // sonraki tüm middleware'lerin hatalarını yakalar
 
 if (app.Environment.IsDevelopment())
 {
@@ -44,5 +46,6 @@ app.UseAuthorization();              // [Authorize] olan uç noktalara kimliksiz
 app.UseRateLimiter();                // kimlik doğrulamadan sonra: limit kullanıcı başına uygulanır
 
 app.MapControllers();
+app.MapAppHealthChecks(); // /health/live ve /health/ready (Docker ve izleme için)
 
 await app.RunAsync();

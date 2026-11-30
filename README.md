@@ -239,8 +239,20 @@ Hata yanıtları RFC 7807 `ProblemDetails` biçimindedir:
 | 404 | Cüzdan, alıcı, kurum veya işlem bulunamadı |
 | 409 | Eşzamanlı işlem çakışması, tekrarlı kayıt |
 | 422 | Yetersiz bakiye, para birimi uyuşmazlığı, limit aşımı |
+| 423 | Hesap geçici olarak kilitli (art arda 5 hatalı giriş) |
 | 429 | Hız sınırı aşıldı |
 | 500 | Beklenmeyen hata (detay sızdırılmaz, `traceId` döner) |
+
+### Sağlık kontrolü ve loglama
+
+| Yöntem | Yol | Açıklama |
+|---|---|---|
+| GET | `/health/live` | Uygulama ayakta mı? Bağımlılıklara bakmaz. Token gerekmez. |
+| GET | `/health/ready` | İstek almaya hazır mı? Veritabanı bağlantısını da kontrol eder. Sağlıksızsa 503. Token gerekmez. |
+
+Yanıt yalnızca durum bilgisi içerir (`{"status":"Healthy","checks":[{"name":"database","status":"Healthy",...}]}`); hata ayrıntısı ve bağlantı bilgisi yazılmaz.
+
+Her istek tek satırla loglanır: yöntem, yol, durum kodu, süre, kullanıcı Id'si ve `traceId`. `traceId`, hata yanıtındaki `ProblemDetails.traceId` ile aynıdır; bir hatanın log kaydı doğrudan bulunur. İstek gövdesi ve sorgu dizesi kişisel veri (e-posta, şifre) taşıyabildiği için loglanmaz.
 
 ## Testler
 
@@ -345,5 +357,5 @@ Uygulanan güvenlik önlemleri:
 
 | Üye | Sorumluluk |
 |---|---|
-| Yusuf | Veritabanı mimarisi, cüzdan bakiye yönetimi, transfer servisleri, fatura ödemeleri, işlem geçmişi ve dekont, günlük işlem limiti, PDF dekont, testler, CI; planlanan: otomatik ödeme talimatı, loglama |
+| Yusuf | Veritabanı mimarisi, cüzdan bakiye yönetimi, transfer servisleri, fatura ödemeleri, işlem geçmişi ve dekont, günlük işlem limiti, PDF dekont, cüzdan numarası, sağlık kontrolü ve istek loglama, testler, CI, Dependabot/Sonar yapılandırması; zaman kalırsa: otomatik ödeme talimatı |
 | Kadir | Kimlik doğrulama (`AuthController`, JWT, şifre hash'leme, girdi doğrulama) ve hesap güvenliği; planlanan: web arayüzü, ürün içi yapay zeka özelliği, değiştirilemez işlem defteri, Docker paketleme |
