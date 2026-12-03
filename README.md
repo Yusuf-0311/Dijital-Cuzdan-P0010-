@@ -344,7 +344,7 @@ Uygulanan güvenlik önlemleri:
 | 10 | SonarCloud 8 yerde "under-posting" riski buldu: istemci `amount` veya `billerId` göndermezse C# bunu sessizce `0` yapıyordu. | Zorunlu sayısal alanlara `[JsonRequired]` eklendi (eksikse otomatik 400); isteğe bağlı alanlar nullable yapıldı. `RequestDtoTests` ile kanıtlandı. |
 | 11 | SonarCloud, alıcı aramasında `ToLower()` yerine `string.Equals(..., OrdinalIgnoreCase)` kullanılmasını önerdi (3 bulgu). Öneri uygulanırsa EF Core sorguyu SQL'e çeviremediği için transfer çalışma anında hata verecekti. | Öneri **uygulanmadı**: tekrarlanan sorgu tek metoda (`WalletsMatching`) toplandı, kural sadece o satırda bastırıldı ve gerekçesi koda yazıldı. Araç önerilerinin de değerlendirilmesi gerektiğinin örneği. |
 | 12 | `Program.cs`'te senkron `app.Run()` kullanılıyordu (SonarCloud). | `await app.RunAsync()` olarak değiştirildi. |
-| _13_ | _[ortağın karşılaştığı zorluk: ör. JWT yapılandırması]_ | _[çözüm]_ |
+| 13 | Hesap kilidi (5 hatalı girişte 15 dk) kaba kuvvet saldırısını durduruyor, ancak başkasının e-postasını bilen biri 5 yanlış şifreyle o hesabı bilerek kilitleyebiliyor. Ayrıca "hesap kilitli" yanıtı, e-postanın sistemde kayıtlı olduğunu belli ediyor (yalnızca 5 hatalı denemeden sonra). | Bilinçli bir taviz olarak kabul edildi ve etkisi azaltıldı: kilit kısa (15 dk) ve kendiliğinden açılıyor; giriş uç noktası IP başına dakikada 10 istekle sınırlı, bu da çok sayıda hesabı toplu kilitlemeyi yavaşlatıyor; hatalı giriş sayacı tek bir SQL `UPDATE` ile atomik artırıldığı için eşzamanlı isteklerle atlatılamıyor. Tam çözüm (CAPTCHA) proje kapsamı dışında bırakıldı. |
 
 ## Geliştirme süreci
 
