@@ -65,5 +65,5 @@ public static class HealthCheckExtensions
                 status = entry.Value.Status.ToString(),
                 durationMs = Math.Round(entry.Value.Duration.TotalMilliseconds, 1)
             })
-        });
+        }, context.RequestAborted); // istemci bağlantıyı keserse yazma işi de iptal edilir
 }
