@@ -40,7 +40,20 @@ public class LoginRequest
     public string Password { get; set; } = string.Empty;
 }
 
-public record LoginResponse(string AccessToken, DateTime ExpiresAt, int UserId, string Username);
+/// <summary>
+/// Giriş ve oturum yenileme yanıtı. AccessToken 15 dakika, RefreshToken 7 gün geçerlidir.
+/// RefreshToken her yenilemede DEĞİŞİR: arayüz her seferinde yeni geleni saklamalıdır.
+/// </summary>
+public record LoginResponse(string AccessToken, DateTime ExpiresAt, int UserId, string Username,
+    string RefreshToken, DateTime RefreshTokenExpiresAt);
+
+/// <summary>Oturum yenileme isteği: girişte veya son yenilemede alınan refresh token.</summary>
+public class RefreshRequest
+{
+    [Required(ErrorMessage = "Refresh token zorunludur.")]
+    [StringLength(128, ErrorMessage = "Geçersiz refresh token.")]
+    public string RefreshToken { get; set; } = string.Empty;
+}
 
 /// <summary>
 /// Şifre değiştirme isteği. Yeni şifre, kayıttaki kurallarla aynı kontrollerden geçer;

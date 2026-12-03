@@ -66,4 +66,29 @@ public class TokenServiceTests
 
         Assert.DoesNotContain(jwt.Claims, c => c.Value.Contains("kadir@ornek.com") || c.Value.Contains("GIZLI_HASH"));
     }
+
+    [Fact]
+    public void RefreshToken_IsRandom_AndExpiresAfterConfiguredDays()
+    {
+        var service = CreateService();
+        var before = DateTime.UtcNow;
+
+        var a = service.CreateRefreshToken();
+        var b = service.CreateRefreshToken();
+
+        Assert.NotEqual(a.Token, b.Token);
+        Assert.True(a.Token.Length >= 43); // 32 bayt = 256 bit, Base64Url ile 43 karakter
+        Assert.InRange(a.ExpiresAt, before.AddDays(Settings.RefreshTokenDays).AddMinutes(-1), before.AddDays(Settings.RefreshTokenDays).AddMinutes(1));
+    }
+
+    [Fact]
+    public void RefreshTokenHash_IsDeterministic_AndDiffersFromToken()
+    {
+        var service = CreateService();
+        var token = service.CreateRefreshToken();
+
+        Assert.Equal(token.TokenHash, service.HashRefreshToken(token.Token)); // aynı bilet hep aynı özet: arama yapılabilir
+        Assert.NotEqual(token.Token, token.TokenHash);
+        Assert.Equal(64, token.TokenHash.Length); // SHA-256, onaltılık
+    }
 }
