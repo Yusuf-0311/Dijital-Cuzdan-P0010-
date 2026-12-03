@@ -13,6 +13,7 @@ public class AppDbContext : DbContext
     public DbSet<AuditLog> AuditLogs { get; set; }
     public DbSet<Biller> Billers { get; set; }
     public DbSet<SavedPayment> SavedPayments { get; set; }
+    public DbSet<RefreshToken> RefreshTokens { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -138,6 +139,22 @@ public class AppDbContext : DbContext
                 .WithMany()
                 .HasForeignKey(s => s.BillerId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<RefreshToken>(e =>
+        {
+            e.Property(r => r.TokenHash).HasMaxLength(64).IsRequired(); // SHA-256 = 64 onaltılık karakter
+            e.Property(r => r.ReplacedByTokenHash).HasMaxLength(64);
+
+            // Yenileme isteğinde bilet, özetiyle aranır; aynı özet iki kez olamaz.
+            e.HasIndex(r => r.TokenHash).IsUnique();
+            e.HasIndex(r => r.UserId); // "kullanıcının bütün biletlerini iptal et" sorgusu için
+
+            // Bilet finansal kayıt değil, oturum bilgisi: kullanıcı silinirse biletleri de silinir.
+            e.HasOne(r => r.User)
+                .WithMany()
+                .HasForeignKey(r => r.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<AuditLog>(e =>
