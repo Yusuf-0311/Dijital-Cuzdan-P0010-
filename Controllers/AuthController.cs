@@ -50,4 +50,29 @@ public class AuthController : ControllerBase
         var result = await _auth.ChangePasswordAsync(userId.Value, request, ct);
         return result.Success ? NoContent() : this.ToActionResult(result);
     }
+
+    /// <summary>
+    /// Oturum yenileme. Gövdede refresh token gönderilir; başarılıysa yeni access token ve YENİ
+    /// refresh token döner (gönderilen artık geçersizdir). Geçersiz, süresi dolmuş veya iptal edilmiş biletle 401.
+    /// </summary>
+    [HttpPost("refresh")]
+    [AllowAnonymous] // access token'ın süresi zaten dolmuş olabilir; kimlik refresh token'dan anlaşılır
+    [EnableRateLimiting(AuthRateLimitPolicies.Auth)]
+    [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status200OK)]
+    public async Task<IActionResult> Refresh([FromBody] RefreshRequest request, CancellationToken ct)
+        => this.ToActionResult(await _auth.RefreshAsync(request, ct));
+
+    /// <summary>Çıkış: kullanıcının bütün refresh token'larını iptal eder. 204 (gövdesiz) döner.</summary>
+    [HttpPost("logout")]
+    [Authorize]
+    [EnableRateLimiting(AuthRateLimitPolicies.Auth)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> Logout(CancellationToken ct)
+    {
+        var userId = User.GetUserId();
+        if (userId is null) return Unauthorized();
+
+        await _auth.LogoutAsync(userId.Value, ct);
+        return NoContent();
+    }
 }
