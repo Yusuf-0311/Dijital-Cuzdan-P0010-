@@ -125,10 +125,71 @@ public class AuthService : IAuthService
             user.PasswordHash = _hasher.HashPassword(user, request.Password);
 
         _audit.Add(user.Id, "Giriş Yapıldı", new { user.Username });
+        var refresh = _tokens.CreateRefreshToken();
+        AddRefreshToken(user.Id, refresh);
+        await _db.SaveChangesAsync(ct); // giriş kaydı ve yeni refresh token birlikte yazılır
+
+        return ServiceResult<LoginResponse>.Ok(CreateLoginResponse(user, refresh));
+    }
+
+    public async Task<ServiceResult<LoginResponse>> RefreshAsync(RefreshRequest request, CancellationToken ct = default)
+    {
+        var hash = _tokens.HashRefreshToken(request.RefreshToken);
+        var now = DateTime.UtcNow;
+
+        // AsNoTracking: bu kayıt C# tarafında değiştirilmiyor, güncelleme aşağıda doğrudan SQL ile yapılıyor.
+        var stored = await _db.RefreshTokens
+            .AsNoTracking()
+            .Include(r => r.User)
+            .FirstOrDefaultAsync(r => r.TokenHash == hash, ct);
+
+        // Bilinmeyen ve süresi dolmuş bilet için AYNI cevap: hangisi olduğu dışarıya söylenmez.
+        if (stored is null || stored.ExpiresAt <= now)
+            return InvalidRefresh();
+
+        // Daha önce iptal edilmiş bir bilet tekrar geldi: bilet büyük ihtimalle çalınmış.
+        // Gerçek kullanıcının mı saldırganın mı elinde olduğunu bilemeyiz; bu yüzden kullanıcının
+        // BÜTÜN biletleri iptal edilir ve herkes yeniden şifreyle giriş yapmak zorunda kalır.
+        if (stored.RevokedAt is not null)
+            return await ReuseDetectedAsync(stored.UserId, now, ct);
+
+        var next = _tokens.CreateRefreshToken();
+        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+
+        // Rotation: eski bilet tek bir UPDATE ile, SADECE hâlâ iptal edilmemişse iptal edilir.
+        // Aynı bilet aynı anda iki istekle gelirse yalnızca biri bu UPDATE'i kazanır (1 satır);
+        // diğeri 0 satır görür ve tekrar kullanım sayılır. Böylece tek biletten iki yeni bilet türemez.
+        var revoked = await _db.RefreshTokens
+            .Where(r => r.Id == stored.Id && r.RevokedAt == null)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(r => r.RevokedAt, now)
+                .SetProperty(r => r.ReplacedByTokenHash, next.TokenHash), ct);
+
+        if (revoked == 0)
+        {
+            await transaction.RollbackAsync(ct);
+            return await ReuseDetectedAsync(stored.UserId, now, ct);
+        }
+
+        var user = stored.User!; // Include ile yüklendi; FK olduğu için her bilet bir kullanıcıya bağlı
+        AddRefreshToken(user.Id, next);
+        _audit.Add(user.Id, "Oturum Yenilendi", new { user.Username });
+        await _db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+
+        return ServiceResult<LoginResponse>.Ok(CreateLoginResponse(user, next));
+    }
+
+    public async Task<ServiceResult<bool>> LogoutAsync(int userId, CancellationToken ct = default)
+    {
+        // Çıkışta kullanıcının bütün cihazlardaki oturumları kapatılır (basit ve güvenli tercih).
+        // Elde kalan access token en fazla 15 dakika daha geçerlidir: JWT sunucuda saklanmadığı
+        // için geri alınamaz; bu yüzden ömrü kısa tutuldu.
+        await RevokeAllRefreshTokensAsync(userId, DateTime.UtcNow, ct);
+        _audit.Add(userId, "Çıkış Yapıldı", new { UserId = userId });
         await _db.SaveChangesAsync(ct);
 
-        var token = _tokens.CreateAccessToken(user);
-        return ServiceResult<LoginResponse>.Ok(new LoginResponse(token.Token, token.ExpiresAt, user.Id, user.Username));
+        return ServiceResult<bool>.Ok(true);
     }
 
     public async Task<ServiceResult<bool>> ChangePasswordAsync(int userId, ChangePasswordRequest request, CancellationToken ct = default)
@@ -151,9 +212,17 @@ public class AuthService : IAuthService
         if (request.NewPassword == request.CurrentPassword)
             return ServiceResult<bool>.Fail(ErrorCode.Validation, "Yeni şifre mevcut şifreyle aynı olamaz.");
 
+        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+
         user.PasswordHash = _hasher.HashPassword(user, request.NewPassword);
         _audit.Add(user.Id, "Şifre Değiştirildi", new { user.Username });
+
+        // Şifre değişince açık bütün oturumlar kapatılır. Şifreyi değiştirmenin sebebi hesabın ele
+        // geçirildiği şüphesiyse, saldırganın elindeki refresh token da geçersiz olmalı.
+        // Yeni şifre ile iptal aynı transaction'da: biri başarısız olursa ikisi de geri alınır.
+        await RevokeAllRefreshTokensAsync(user.Id, DateTime.UtcNow, ct);
         await _db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
 
         return ServiceResult<bool>.Ok(true);
     }
@@ -182,6 +251,40 @@ public class AuthService : IAuthService
 
         return lockedUntil > now ? lockedUntil : null;
     }
+
+    // Yeni refresh token'ın sadece ÖZETİNİ kaydedilmek üzere ekler (SaveChanges çağıran tarafta).
+    // Düz hali yalnızca yanıtta kullanıcıya gider, sunucuda hiçbir yerde saklanmaz.
+    private void AddRefreshToken(int userId, NewRefreshToken refresh) =>
+        _db.RefreshTokens.Add(new RefreshToken
+        {
+            UserId = userId,
+            TokenHash = refresh.TokenHash,
+            ExpiresAt = refresh.ExpiresAt
+        });
+
+    private LoginResponse CreateLoginResponse(User user, NewRefreshToken refresh)
+    {
+        var access = _tokens.CreateAccessToken(user);
+        return new LoginResponse(access.Token, access.ExpiresAt, user.Id, user.Username, refresh.Token, refresh.ExpiresAt);
+    }
+
+    // Kullanıcının hâlâ geçerli bütün refresh token'larını tek bir UPDATE ile iptal eder.
+    private Task<int> RevokeAllRefreshTokensAsync(int userId, DateTime now, CancellationToken ct) =>
+        _db.RefreshTokens
+            .Where(r => r.UserId == userId && r.RevokedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.RevokedAt, now), ct);
+
+    private async Task<ServiceResult<LoginResponse>> ReuseDetectedAsync(int userId, DateTime now, CancellationToken ct)
+    {
+        await RevokeAllRefreshTokensAsync(userId, now, ct);
+        _audit.Add(userId, "Refresh Token Tekrar Kullanıldı", new { Sonuc = "Bütün oturumlar kapatıldı" });
+        await _db.SaveChangesAsync(ct);
+        return InvalidRefresh();
+    }
+
+    // 401: arayüz bu cevabı alınca kullanıcıyı giriş sayfasına yönlendirir.
+    private static ServiceResult<LoginResponse> InvalidRefresh() =>
+        ServiceResult<LoginResponse>.Fail(ErrorCode.InvalidCredentials, "Oturumun süresi doldu, lütfen tekrar giriş yapın.");
 
     private static ServiceResult<LoginResponse> LockedResult(DateTime lockedUntil, DateTime now)
     {
