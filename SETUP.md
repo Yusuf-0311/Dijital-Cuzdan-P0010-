@@ -22,3 +22,19 @@ dotnet ef database update
 
 > JWT gizli anahtarı da aynı şekilde user-secrets ile tutulmalı:
 > `dotnet user-secrets set "Jwt:Key" "<en az 32 karakterlik rastgele anahtar>"`
+
+## Docker ile tek komutta çalıştırma (veritabanı + API + web arayüzü)
+
+Gereksinim: Docker Desktop. .NET SDK gerekmez.
+
+```bash
+cp .env.example .env     # POSTGRES_PASSWORD ve JWT_KEY değerlerini değiştir (JWT_KEY en az 32 karakter)
+docker compose up -d --build
+```
+
+- Web arayüzü: http://localhost:8080 (Swagger üretim modunda kapalıdır)
+- Durum: `docker compose ps`. İki servis de birkaç saniye sonra `healthy` görünmeli.
+- Loglar: `docker compose logs -f api`
+- Durdurma: `docker compose down` (veriler `pgdata` biriminde kalır; silmek için `docker compose down -v`)
+- Tablolar uygulama ilk açılışta oluşturulur (`Database__MigrateOnStartup`); ayrıca `dotnet ef database update` gerekmez.
+- Bilgisayarda 5432 portu doluysa `.env`'e `DB_PORT=5434` gibi başka bir port yaz; 8080 doluysa `API_PORT`.
