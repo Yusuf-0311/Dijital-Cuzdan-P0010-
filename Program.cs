@@ -29,6 +29,14 @@ builder.Services.AddAppHealthChecks();
 
 var app = builder.Build();
 
+// Docker'da tablolar uygulama açılırken oluşturulur (docker-compose.yml'da Database__MigrateOnStartup=true).
+// Geliştirmede kapalı: orada migration'lar bilinçli olarak "dotnet ef database update" ile uygulanır.
+if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.MigrateAsync();
+}
+
 app.UseRequestLogging();   // en dışta: hata yakalayıcının döndürdüğü 500 dahil her isteğin sonucunu loglar
 app.UseExceptionHandler(); // sonraki tüm middleware'lerin hatalarını yakalar
 

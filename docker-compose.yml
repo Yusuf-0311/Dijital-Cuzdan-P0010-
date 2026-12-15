@@ -1,3 +1,6 @@
+# Tek komutla çalıştırma (veritabanı + API + web arayüzü):
+#   docker compose up -d --build      ->  http://localhost:8080
+# Gizli bilgiler .env dosyasından gelir (.env git'e girmez; örnek için .env.example).
 services:
   db:
     image: postgres:15
@@ -7,9 +10,39 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?.env dosyasinda POSTGRES_PASSWORD tanimli olmali}
       POSTGRES_DB: SecureWalletDB
     ports:
-      - "5432:5432"
+      # Sadece bilgisayardan geliştirme/inceleme için. API veritabanına Docker'ın iç ağından bağlanır.
+      # Bilgisayarda 5432 doluysa .env'de DB_PORT=5433 yazılır.
+      - "${DB_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wallet_admin -d SecureWalletDB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  api:
+    build: .
+    container_name: securewallet_api
+    depends_on:
+      db:
+        condition: service_healthy # veritabanı bağlantı kabul etmeden uygulama başlamaz
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production # Swagger kapalı, hata ayrıntısı gösterilmez
+      # Sunucu adı "db": Docker'ın iç ağında veritabanı servisinin adı.
+      ConnectionStrings__DefaultConnection: "Host=db;Port=5432;Database=SecureWalletDB;Username=wallet_admin;Password=${POSTGRES_PASSWORD}"
+      Jwt__Key: ${JWT_KEY:?.env dosyasinda JWT_KEY tanimli olmali (en az 32 karakter)}
+      Database__MigrateOnStartup: "true" # tablolar ilk açılışta oluşturulur
+    ports:
+      - "${API_PORT:-8080}:8080"
+    healthcheck:
+      # Uygulama ayakta VE veritabanına ulaşabiliyorsa sağlıklı sayılır.
+      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:8080/health/ready"]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
     restart: unless-stopped
 
 volumes:
