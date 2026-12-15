@@ -40,6 +40,12 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
+// Web arayüzü (wwwroot): index.html, js ve css dosyaları API ile AYNI adresten sunulur.
+// Aynı adres olduğu için tarayıcı CORS kontrolüne takılmaz; ayrı bir sunucu veya Docker servisi de gerekmez.
+// Bu dosyalar herkese açıktır (gizli bilgi içermez); veriye erişim yine API'deki JWT kontrolünden geçer.
+app.UseDefaultFiles(); // "/" isteğini wwwroot/index.html'e yönlendirir
+app.UseStaticFiles();
+
 app.UseCors(CorsPolicies.WebClient); // web sitesinin API'yi çağırabilmesi için; kimlik doğrulamadan ÖNCE
 app.UseAuthentication();             // token'ı okuyup kullanıcıyı tanır
 app.UseAuthorization();              // [Authorize] olan uç noktalara kimliksiz isteği reddeder
