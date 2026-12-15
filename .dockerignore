@@ -1,0 +1,15 @@
+# Docker imajına GİRMEYECEK dosyalar: derleme çıktıları, testler, git geçmişi ve gizli bilgiler.
+**/bin/
+**/obj/
+tests/
+.git/
+.github/
+.vs/
+.vscode/
+.idea/
+.serena/
+.env
+*.zip
+BAGLAM.md
+Dockerfile
+docker-compose.yml
