@@ -291,7 +291,7 @@ async function verifyRecipient() {
 
 function pickRecipient(username) {
   $("#transfer-form").elements.recipient.value = username;
-  verifyRecipient();
+  void verifyRecipient(); // hatalar verifyRecipient içinde yakalanıyor; sonucu bilerek beklenmiyor
 }
 
 async function submitTransfer(values, form) {
@@ -535,4 +535,5 @@ async function start() {
   await route();
 }
 
-start();
+// Açılışta bir hata olursa (ör. oturum yenilenirken ağ hatası) kullanıcı boş ekranda kalmasın, mesaj görsün.
+start().catch(showError);
