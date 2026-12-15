@@ -5,7 +5,7 @@
 [![Quality gate status](https://sonarcloud.io/api/project_badges/measure?project=Yusuf-0311_Dijital-Cuzdan-P0010&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=Yusuf-0311_Dijital-Cuzdan-P0010)
 [![Coverage](https://sonarcloud.io/api/project_badges/measure?project=Yusuf-0311_Dijital-Cuzdan-P0010&metric=coverage)](https://sonarcloud.io/summary/new_code?id=Yusuf-0311_Dijital-Cuzdan-P0010)
 
-Kullanıcıların hesap bakiyelerini yönetebildiği, birbirlerine para transferi yapabildiği, para yatırıp çekebildiği, fatura gibi sık kullanılan ödemeleri tek tıkla yapabildiği ve tüm işlem geçmişini dekontlarıyla görüntüleyebildiği bir dijital cüzdan backend API'si.
+Kullanıcıların hesap bakiyelerini yönetebildiği, birbirlerine para transferi yapabildiği, para yatırıp çekebildiği, fatura gibi sık kullanılan ödemeleri tek tıkla yapabildiği ve tüm işlem geçmişini dekontlarıyla görüntüleyebildiği bir dijital cüzdan uygulaması: ASP.NET Core Web API ve aynı adresten sunulan web arayüzü. `docker compose up` ile tek komutta çalışır.
 
 Bu proje **Yapay Zeka ile Yazılım Geliştirme** dersi kapsamında geliştirilmiştir.
 
@@ -32,7 +32,8 @@ Bu proje **Yapay Zeka ile Yazılım Geliştirme** dersi kapsamında geliştirilm
 
 | Alan | Özellik |
 |---|---|
-| Hesap | Kayıt, giriş, JWT ile kimlik doğrulama, şifrelerin hash'lenerek saklanması |
+| Hesap | Kayıt, giriş, JWT ile kimlik doğrulama, şifrelerin hash'lenerek saklanması, şifre değiştirme, art arda 5 hatalı girişte geçici hesap kilidi |
+| Oturum | Refresh token ile şifre sormadan oturum yenileme (her yenilemede yeni token), çalınan token'ın tespiti, çıkış |
 | Cüzdan | Kayıtta otomatik cüzdan oluşturma, bakiye görüntüleme |
 | Para hareketleri | Para yatırma, para çekme |
 | Transfer | E-posta, kullanıcı adı veya cüzdan Id'si ile transfer; göndermeden önce maskeli alıcı onayı; son alıcılar listesi |
@@ -40,6 +41,7 @@ Bu proje **Yapay Zeka ile Yazılım Geliştirme** dersi kapsamında geliştirilm
 | Geçmiş | Sayfalı işlem geçmişi; tip ve tarih aralığına göre filtreleme; karşı taraf ve işlem sonrası bakiye bilgisi |
 | Dekont | Referans numarasıyla işlem detayı (yalnızca işlemin tarafları görebilir) |
 | Denetim | Tüm para hareketleri IP adresiyle birlikte denetim kaydına (audit log) yazılır |
+| Web arayüzü | Giriş/kayıt, ana sayfa (bakiye, cüzdan numarası, aylık gelen/giden, günlük limit), yatır/çek, transfer, faturalar, geçmiş ve PDF dekont, şifre değiştirme |
 
 ## Kullanılan teknolojiler
 
@@ -48,7 +50,10 @@ Bu proje **Yapay Zeka ile Yazılım Geliştirme** dersi kapsamında geliştirilm
 | Platform | .NET 8, ASP.NET Core Web API |
 | Veritabanı | PostgreSQL 15 (Docker) |
 | ORM | Entity Framework Core 8 (Code-First, migration'lar) |
-| Kimlik doğrulama | JWT Bearer |
+| Kimlik doğrulama | JWT Bearer (15 dk) + refresh token (7 gün, rotation) |
+| Web arayüzü | HTML, CSS, JavaScript (çatısız); API ile aynı adresten sunulur (`wwwroot`) |
+| PDF | QuestPDF |
+| Paketleme | Docker (çok aşamalı imaj), Docker Compose |
 | Test | xUnit, Testcontainers (gerçek PostgreSQL ile entegrasyon testi), coverlet |
 | CI / Kalite | GitHub Actions, SonarCloud, CodeQL, Dependabot |
 | API dokümantasyonu | Swagger / OpenAPI |
@@ -59,7 +64,7 @@ Katmanlı mimari kullanılmıştır. Her katman yalnızca bir alt katmana bağı
 
 ```mermaid
 flowchart TD
-    Client[İstemci / Swagger] -->|HTTP + JWT| MW
+    Client[Web arayüzü wwwroot / Swagger] -->|HTTP + JWT| MW
     subgraph API[SecureWallet.Api]
         MW[Middleware<br/>Hata yakalama · Kimlik doğrulama · Hız sınırı]
         MW --> C[Controllers<br/>Auth · Wallet · Transfer · Payment]
@@ -181,6 +186,21 @@ Veritabanı, servis katmanı atlansa bile hatalı veriyi reddeder (savunma derin
 
 ## Kurulum
 
+### Docker ile tek komut (önerilen)
+
+Gereksinim: Docker. .NET SDK gerekmez.
+
+```bash
+git clone https://github.com/Yusuf-0311/Dijital-Cuzdan-P0010-.git
+cd Dijital-Cuzdan-P0010-
+cp .env.example .env            # POSTGRES_PASSWORD ve JWT_KEY'i değiştir (JWT_KEY en az 32 karakter)
+docker compose up -d --build
+```
+
+Uygulama: **http://localhost:8080**. Veritabanı tabloları ilk açılışta oluşturulur. `docker compose ps` ile iki servisin `healthy` olduğu görülür.
+
+### Geliştirme ortamı
+
 Gereksinimler: .NET 8 SDK, Docker.
 
 ```bash
@@ -188,12 +208,13 @@ git clone https://github.com/Yusuf-0311/Dijital-Cuzdan-P0010-.git
 cd Dijital-Cuzdan-P0010-
 
 # 1) Veritabanı şifresini belirle (bu dosya git'e girmez)
-cp .env.example .env            # POSTGRES_PASSWORD'ü düzenle
-docker compose up -d
+cp .env.example .env            # POSTGRES_PASSWORD ve JWT_KEY'i düzenle
+docker compose up -d db
 
 # 2) Bağlantı dizesini user-secrets'a yaz (<SIFRE> = .env'deki şifre)
 dotnet user-secrets set "ConnectionStrings:DefaultConnection" \
   "Host=localhost;Port=5432;Database=SecureWalletDB;Username=wallet_admin;Password=<SIFRE>"
+dotnet user-secrets set "Jwt:Key" "<en az 32 karakterlik rastgele anahtar>"
 
 # 3) Tabloları oluştur ve çalıştır
 dotnet tool install --global dotnet-ef --version 8.*   # bir kez
@@ -201,7 +222,7 @@ dotnet ef database update
 dotnet run
 ```
 
-Swagger arayüzü: `https://localhost:<port>/swagger` (port `Properties/launchSettings.json` içinde).
+Web arayüzü: `https://localhost:<port>/`, Swagger: `https://localhost:<port>/swagger` (port `Properties/launchSettings.json` içinde).
 
 Ayrıntılar için [SETUP.md](SETUP.md) dosyasına bakın.
 
@@ -212,7 +233,10 @@ Tüm cüzdan uç noktaları `Authorization: Bearer <token>` ister. Para hareketi
 | Metot | Yol | Açıklama |
 |---|---|---|
 | POST | `/api/auth/register` | Kayıt (cüzdan otomatik oluşur) |
-| POST | `/api/auth/login` | Giriş, JWT döner |
+| POST | `/api/auth/login` | Giriş: `accessToken` (JWT, 15 dk) ve `refreshToken` (7 gün) döner. Hatalı bilgide 401, kilitli hesapta 423 |
+| POST | `/api/auth/refresh` | `{ "refreshToken": "..." }` ile yeni access token ve **yeni** refresh token alınır; eskisi geçersiz olur. Token gerekmez |
+| POST | `/api/auth/logout` | Kullanıcının bütün refresh token'larını iptal eder (204) |
+| POST | `/api/auth/change-password` | Şifre değiştirir (204); bütün oturumlar kapatılır. Mevcut şifre yanlışsa 400 |
 | GET | `/api/wallet` | Cüzdan, bakiye ve cüzdan numarası (`SW 0000 0422`) |
 | POST | `/api/wallet/deposit` | Para yatır `{ "amount": 100, "description": "..." }` |
 | POST | `/api/wallet/withdraw` | Para çek |
@@ -292,7 +316,9 @@ Neden InMemory veritabanı değil? CHECK kısıtları, unique index'ler, `xmin` 
 Uygulanan güvenlik önlemleri:
 
 - **Gizli bilgiler repoda yok.** Veritabanı şifresi `.env` ve `dotnet user-secrets` ile tutulur. `.env`, `bin/`, `obj/` `.gitignore`'da.
-- **Şifreler hash'lenerek saklanır**, düz metin tutulmaz.
+- **Şifreler hash'lenerek saklanır**, düz metin tutulmaz (PBKDF2 + tuz). Kayıtlı olmayan e-postayla girişte de sahte bir doğrulama yapılır: cevap süresinden hangi e-postaların kayıtlı olduğu anlaşılamaz.
+- **Hesap kilidi.** Art arda 5 hatalı girişte hesap 15 dakika kilitlenir (423). Sayaç tek bir SQL `UPDATE` ile artırılır; paralel isteklerle sınır aşılamaz.
+- **Refresh token güvenliği.** Veritabanında token'ın kendisi değil SHA-256 özeti saklanır. Her yenilemede eski token iptal edilir (rotation); iptal edilmiş bir token tekrar gelirse token çalınmış sayılır ve kullanıcının bütün oturumları kapatılır. Çıkışta ve şifre değişikliğinde de bütün oturumlar kapatılır.
 - **Yetkilendirme sunucu tarafında yapılır.** Kullanıcı Id'si her zaman JWT'den okunur. İstemci "kimin cüzdanından" para çıkacağını seçemez.
 - **Yatay yetki yükseltmeye karşı koruma.** Başkasının dekontu veya kayıtlı ödemesi istendiğinde "bulunamadı" döner (403 bile dönülmez, kaynağın varlığı sızdırılmaz).
 - **Eşzamanlılık güvenliği.** PostgreSQL `xmin` ile optimistic concurrency, deadlock ve çakışmada otomatik yeniden deneme.
@@ -300,7 +326,9 @@ Uygulanan güvenlik önlemleri:
 - **Girdi doğrulama.** Tutar (pozitif, en fazla 2 ondalık, üst limit), açıklama uzunluğu, abone no formatı. Zorunlu sayısal alanlar `[JsonRequired]`: gönderilmezse sessizce `0` kabul edilmez, 400 döner (under-posting koruması).
 - **SQL injection yok.** Tüm sorgular EF Core üzerinden parametreli.
 - **Hata detayı sızdırılmaz.** `GlobalExceptionHandler` stack trace yerine genel mesaj ve `traceId` döner.
-- **Hız sınırı (rate limiting).** Para hareketlerinde dakikada 10 istek.
+- **Hız sınırı (rate limiting).** Para hareketlerinde kullanıcı başına, giriş/kayıt/token yenilemede IP başına dakikada 10 istek.
+- **Web arayüzü.** Access token sadece bellekte, refresh token sekmeye özel `sessionStorage`'da tutulur. API'den gelen metin sayfaya `innerHTML` ile yazılmaz (XSS'e karşı) ve sayfada Content-Security-Policy vardır. Transferde para, kullanıcının doğrulayıp maskeli adını gördüğü cüzdana gider.
+- **Docker.** Uygulama konteynerde root olmayan kullanıcıyla çalışır; gizli bilgiler imaja değil `.env` üzerinden ortam değişkenine girer.
 - **Günlük çıkış limiti.** Para çekme ve giden transferlerin toplamı günde 100.000 TRY'yi aşamaz (`WalletLimits:DailyOutgoingLimit` ayarı). Gün, Türkiye saatiyle 00:00'da sıfırlanır. Hesap ele geçirilse bile cüzdan bir günde boşaltılamaz. Eşzamanlı isteklerde limit, mevcut `xmin` + yeniden deneme mekanizmasıyla korunur.
 - **Alıcı onayında isim maskeleme.** E-posta ile kullanıcı adının tamamı öğrenilemez.
 - **Denetim kaydı.** Her para hareketi IP ile `AuditLogs`'a yazılır.
@@ -312,7 +340,7 @@ Uygulanan güvenlik önlemleri:
 | Araç | Kim | Ne için kullanıldı |
 |---|---|---|
 | Claude (Anthropic) | Yusuf | Mevcut kodun incelenmesi ve eksiklerin tespiti; veritabanı şemasının güçlendirilmesi (FK, CHECK kısıtları, index'ler, eşzamanlılık); servis katmanı ve controller'ların ilk taslağı; test senaryolarının çıkarılması; CI/kalite araçlarının yapılandırılması; README taslağı |
-| _[araç adı]_ | _[ortak adı]_ | _[ortağın kullanımı: ör. JWT yapılandırması, doğrulama kuralları]_ |
+| Claude (Anthropic) | Kadir | Refresh token tasarımı ve testleri (rotation, çalınma tespiti, atomik iptal); web arayüzü; Docker paketleme; Dependabot PR'larındaki derleme hatasının (CS1705) analizi; README'nin güvenlik, kurulum ve zorluk bölümleri |
 
 **Nasıl çalıştık**
 
@@ -345,6 +373,8 @@ Uygulanan güvenlik önlemleri:
 | 11 | SonarCloud, alıcı aramasında `ToLower()` yerine `string.Equals(..., OrdinalIgnoreCase)` kullanılmasını önerdi (3 bulgu). Öneri uygulanırsa EF Core sorguyu SQL'e çeviremediği için transfer çalışma anında hata verecekti. | Öneri **uygulanmadı**: tekrarlanan sorgu tek metoda (`WalletsMatching`) toplandı, kural sadece o satırda bastırıldı ve gerekçesi koda yazıldı. Araç önerilerinin de değerlendirilmesi gerektiğinin örneği. |
 | 12 | `Program.cs`'te senkron `app.Run()` kullanılıyordu (SonarCloud). | `await app.RunAsync()` olarak değiştirildi. |
 | 13 | Hesap kilidi (5 hatalı girişte 15 dk) kaba kuvvet saldırısını durduruyor, ancak başkasının e-postasını bilen biri 5 yanlış şifreyle o hesabı bilerek kilitleyebiliyor. Ayrıca "hesap kilitli" yanıtı, e-postanın sistemde kayıtlı olduğunu belli ediyor (yalnızca 5 hatalı denemeden sonra). | Bilinçli bir taviz olarak kabul edildi ve etkisi azaltıldı: kilit kısa (15 dk) ve kendiliğinden açılıyor; giriş uç noktası IP başına dakikada 10 istekle sınırlı, bu da çok sayıda hesabı toplu kilitlemeyi yavaşlatıyor; hatalı giriş sayacı tek bir SQL `UPDATE` ile atomik artırıldığı için eşzamanlı isteklerle atlatılamıyor. Tam çözüm (CAPTCHA) proje kapsamı dışında bırakıldı. |
+| 14 | Dependabot'un EF Core Design/Tools güncellemesi (#36) derlemeyi kırdı: API projesi EF Core 8.0.34'e çıkarken test projesi 8.0.11'de kaldı (`CS1705`). | PR birleştirilmedi, gerekçesiyle kapatıldı. EF Core paketlerinin (API, test, Npgsql) birlikte yükseltilmesi gerektiği not edildi. Otomatik güncellemelerin de CI'dan geçmeden alınmamasının örneği. |
+| 15 | Yapay zekanın yazdığı web arayüzünde giriş sayfasında üst menü görünüyordu: CSS'teki `display: flex` kuralı HTML'deki `hidden` özelliğini eziyordu. | Tarayıcıda elle test sırasında fark edildi; `[hidden] { display: none !important; }` kuralıyla bütün sayfada düzeltildi. Otomatik testlerin kapsamadığı arayüz davranışının elle doğrulanması gerektiğinin örneği. |
 
 ## Geliştirme süreci
 
@@ -358,4 +388,4 @@ Uygulanan güvenlik önlemleri:
 | Üye | Sorumluluk |
 |---|---|
 | Yusuf | Veritabanı mimarisi, cüzdan bakiye yönetimi, transfer servisleri, fatura ödemeleri, işlem geçmişi ve dekont, günlük işlem limiti, PDF dekont, cüzdan numarası, sağlık kontrolü ve istek loglama, testler, CI, Dependabot/Sonar yapılandırması; zaman kalırsa: otomatik ödeme talimatı |
-| Kadir | Kimlik doğrulama (`AuthController`, JWT, şifre hash'leme, girdi doğrulama) ve hesap güvenliği; planlanan: web arayüzü, ürün içi yapay zeka özelliği, değiştirilemez işlem defteri, Docker paketleme |
+| Kadir | Kimlik doğrulama (`AuthController`, JWT, şifre hash'leme, girdi doğrulama), hesap kilidi ve şifre değiştirme, refresh token, web arayüzü, Docker paketleme, PR incelemeleri |
