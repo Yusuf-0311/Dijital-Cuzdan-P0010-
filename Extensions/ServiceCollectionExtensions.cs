@@ -9,6 +9,9 @@ public static class RateLimitPolicies
 {
     /// <summary>Para hareketi yapan uç noktalar (yatır, çek, transfer, öde).</summary>
     public const string Money = "money";
+
+    /// <summary>Fatura sorgulama: abone no deneyerek isim toplamaya karşı.</summary>
+    public const string Inquiry = "inquiry";
 }
 
 public static class ServiceCollectionExtensions
@@ -43,7 +46,8 @@ public static class ServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Para hareketlerine hız sınırı: kullanıcı (yoksa IP) başına dakikada 10 istek.
+    /// Para hareketlerine hız sınırı: kullanıcı (yoksa IP) başına dakikada 10 istek;
+    /// fatura sorgulama için ayrıca dakikada 30 istek.
     /// Otomatik/kötüye kullanım amaçlı toplu isteklere karşı koruma. Aşılırsa 429 döner.
     /// </summary>
     public static IServiceCollection AddMoneyRateLimiting(this IServiceCollection services)
@@ -60,6 +64,19 @@ public static class ServiceCollectionExtensions
                     factory: _ => new FixedWindowRateLimiterOptions
                     {
                         PermitLimit = 10,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueLimit = 0
+                    }));
+
+            // Sorgu para hareketi değil; aynı sınırı paylaşırsa birkaç sorgu ödemeyi engellerdi.
+            options.AddPolicy(RateLimitPolicies.Inquiry, httpContext =>
+                RateLimitPartition.GetFixedWindowLimiter(
+                    partitionKey: httpContext.User.GetUserId()?.ToString()
+                                  ?? httpContext.Connection.RemoteIpAddress?.ToString()
+                                  ?? "anonymous",
+                    factory: _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 30,
                         Window = TimeSpan.FromMinutes(1),
                         QueueLimit = 0
                     }));
