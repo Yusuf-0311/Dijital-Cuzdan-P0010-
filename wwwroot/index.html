@@ -50,8 +50,13 @@
           <label class="grow">Ad <input name="firstName" autocomplete="given-name" required minlength="2" maxlength="50"></label>
           <label class="grow">Soyad <input name="lastName" autocomplete="family-name" required minlength="2" maxlength="50"></label>
         </div>
-        <label>TC kimlik no <input name="nationalId" inputmode="numeric" autocomplete="off" required
-               minlength="11" maxlength="11" pattern="[1-9][0-9]{10}" title="11 haneli, 0 ile başlamayan TC kimlik numarası"></label>
+        <label>TC kimlik no
+          <span class="row">
+            <input name="nationalId" inputmode="numeric" autocomplete="off" required
+                   minlength="11" maxlength="11" pattern="[1-9][0-9]{10}" title="11 haneli, 0 ile başlamayan TC kimlik numarası">
+            <button id="demo-national-id" type="button" class="secondary" title="Algoritmaya uyan rastgele bir numara üretir (gerçek kişiye ait değildir)">Demo TC üret</button>
+          </span>
+        </label>
         <label>Doğum tarihi <input name="birthDate" type="date" required></label>
         <label>Cep telefonu <input name="phone" type="tel" autocomplete="tel" required placeholder="5XX XXX XX XX"></label>
         <label>E-posta <input name="email" type="email" autocomplete="email" required></label>
