@@ -66,9 +66,43 @@ public class DatabaseConstraintTests
         var existing = await TestData.CreateUserAsync(_fx);
 
         await using var db = _fx.CreateDbContext();
-        db.Users.Add(new User { Username = "baska" + Guid.NewGuid().ToString("N")[..8], Email = existing.Email, PasswordHash = "x" });
+        db.Users.Add(new User { FirstName = "Baska", LastName = "Kisi", Email = existing.Email, PasswordHash = "x" });
 
         await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+    }
+
+    [Fact]
+    public async Task DuplicatePhone_And_DuplicateNationalIdHash_AreRejectedByDatabase()
+    {
+        var existing = await TestData.CreateUserAsync(_fx);
+        var hash = AuthTestData.NationalIds.Hash(AuthTestData.NewNationalId());
+
+        await using (var db = _fx.CreateDbContext())
+        {
+            db.Users.Add(new User { FirstName = "A", LastName = "B", Email = $"{Guid.NewGuid():N}@x.local", Phone = existing.Phone, PasswordHash = "x" });
+            await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+        }
+
+        await using (var db = _fx.CreateDbContext())
+        {
+            db.Users.Add(new User { FirstName = "A", LastName = "B", Email = $"{Guid.NewGuid():N}@x.local", NationalIdHash = hash, PasswordHash = "x" });
+            await db.SaveChangesAsync();
+        }
+
+        await using var db2 = _fx.CreateDbContext();
+        db2.Users.Add(new User { FirstName = "C", LastName = "D", Email = $"{Guid.NewGuid():N}@x.local", NationalIdHash = hash, PasswordHash = "x" });
+        await Assert.ThrowsAsync<DbUpdateException>(() => db2.SaveChangesAsync());
+    }
+
+    [Fact]
+    public async Task UsersWithoutNationalIdOrPhone_DoNotConflict()
+    {
+        // Eski (TC'siz, telefonsuz) hesaplar: unique index NULL'ları birbirinden farklı sayar.
+        await using var db = _fx.CreateDbContext();
+        db.Users.Add(new User { FirstName = "Eski", LastName = "Bir", Email = $"{Guid.NewGuid():N}@x.local", PasswordHash = "x" });
+        db.Users.Add(new User { FirstName = "Eski", LastName = "Iki", Email = $"{Guid.NewGuid():N}@x.local", PasswordHash = "x" });
+
+        await db.SaveChangesAsync();
     }
 
     private static Transaction NewTransaction(

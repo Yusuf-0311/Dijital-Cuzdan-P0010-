@@ -27,7 +27,7 @@ public class AuthControllerTests
     public async Task Register_Returns201_ThenSameEmailReturns409()
     {
         var name = "k" + Guid.NewGuid().ToString("N")[..10];
-        var request = new RegisterRequest { Username = name, Email = $"{name}@test.local", Password = "Sifre1234" };
+        var request = AuthTestData.NewRegisterRequest("Sifre1234", $"{name}@test.local");
 
         await using var db = _fx.CreateDbContext();
         var controller = CreateController(db);
@@ -35,7 +35,7 @@ public class AuthControllerTests
         var created = Assert.IsType<ObjectResult>(await controller.Register(request, CancellationToken.None));
         Assert.Equal(StatusCodes.Status201Created, created.StatusCode);
         var body = Assert.IsType<AuthUserDto>(created.Value);
-        Assert.Equal(name, body.Username);
+        Assert.Equal("Test Kullanıcı", body.FullName);
 
         ControllerTestHelper.Problem(await controller.Register(request, CancellationToken.None), 409);
     }

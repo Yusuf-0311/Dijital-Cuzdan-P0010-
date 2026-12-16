@@ -44,13 +44,17 @@ internal static class ReferenceNumber
 
 internal static class NameMasker
 {
-    /// <summary>"yusuf" -> "yu***". Alıcıyı doğrulatırken kullanıcı adını tam ifşa etmemek için.</summary>
+    /// <summary>
+    /// "Yusuf Bıyıklı" -> "Yu*** Bı***". Her kelimenin ilk 2 harfi görünür (2 harfli kelimede 1).
+    /// Alıcı doğrulanırken ve dekontta karşı tarafın adını tam ifşa etmemek için.
+    /// </summary>
     public static string Mask(string name)
     {
-        if (string.IsNullOrEmpty(name)) return "***";
-        var visible = name.Length <= 2 ? 1 : 2;
-        return name[..visible] + "***";
+        var words = name?.Split(' ', StringSplitOptions.RemoveEmptyEntries) ?? Array.Empty<string>();
+        return words.Length == 0 ? "***" : string.Join(' ', words.Select(MaskWord));
     }
+
+    private static string MaskWord(string word) => word[..(word.Length <= 2 ? 1 : 2)] + "***";
 }
 
 internal static class TransactionMapper
@@ -76,16 +80,16 @@ internal static class TransactionMapper
                 SenderBalanceAfter = t.SenderBalanceAfter,
                 ReceiverBalanceAfter = t.ReceiverBalanceAfter,
                 CreatedAt = t.CreatedAt,
-                // Sadece kullanıcı adı çekilir; PasswordHash vb. belleğe hiç gelmez.
+                // Sadece ad soyad çekilir; PasswordHash, TC özeti vb. belleğe hiç gelmez.
                 SenderWallet = t.SenderWallet == null ? null : new Wallet
                 {
                     Id = t.SenderWallet.Id,
-                    User = new User { Username = t.SenderWallet.User!.Username }
+                    User = new User { FirstName = t.SenderWallet.User!.FirstName, LastName = t.SenderWallet.User.LastName }
                 },
                 ReceiverWallet = t.ReceiverWallet == null ? null : new Wallet
                 {
                     Id = t.ReceiverWallet.Id,
-                    User = new User { Username = t.ReceiverWallet.User!.Username }
+                    User = new User { FirstName = t.ReceiverWallet.User!.FirstName, LastName = t.ReceiverWallet.User.LastName }
                 },
                 Biller = t.Biller == null ? null : new Biller { Id = t.Biller.Id, Name = t.Biller.Name }
             });
@@ -98,8 +102,8 @@ internal static class TransactionMapper
         {
             TransactionType.Payment => t.Biller?.Name,
             TransactionType.Transfer => isOutgoing
-                ? t.ReceiverWallet?.User?.Username
-                : t.SenderWallet?.User?.Username,
+                ? t.ReceiverWallet?.User?.FullName
+                : t.SenderWallet?.User?.FullName,
             _ => null
         };
 

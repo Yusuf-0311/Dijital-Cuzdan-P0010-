@@ -22,44 +22,57 @@ public class AuthService : IAuthService
     private readonly IPasswordHasher<User> _hasher;
     private readonly ITokenService _tokens;
     private readonly IAuditService _audit;
+    private readonly INationalIdProtector _nationalIds;
 
     public AuthService(AppDbContext db, IWalletService wallets, IPasswordHasher<User> hasher,
-        ITokenService tokens, IAuditService audit)
+        ITokenService tokens, IAuditService audit, INationalIdProtector nationalIds)
     {
         _db = db;
         _wallets = wallets;
         _hasher = hasher;
         _tokens = tokens;
         _audit = audit;
+        _nationalIds = nationalIds;
     }
 
     public async Task<ServiceResult<AuthUserDto>> RegisterAsync(RegisterRequest request, CancellationToken ct = default)
     {
-        var username = request.Username.Trim();
         var email = request.Email.Trim().ToLowerInvariant();
+        var nationalId = request.NationalId.Trim();
 
-        // Transferde alıcı alanı cüzdan numarasını da kabul ettiği için kullanıcı adı cüzdan
-        // numarası gibi görünemez; yoksa "sw00000422" adlı biri, 42 numaralı cüzdana giden parayı
-        // kendine geliyormuş gibi gösterebilir (ya da tersi). Numara önceliklidir, bu yüzden engellenir.
-        if (WalletNumber.TryParse(username, out _))
-            return ServiceResult<AuthUserDto>.Fail(ErrorCode.Validation, "Kullanıcı adı cüzdan numarası biçiminde olamaz.");
+        // Biçim kuralları DTO'da da var; burada tekrar kontrol edilir ki servis başka bir yerden
+        // çağrılsa bile geçersiz kimlikle hesap açılamasın.
+        if (!NationalId.IsValid(nationalId))
+            return ServiceResult<AuthUserDto>.Fail(ErrorCode.Validation, "Geçersiz TC kimlik numarası.");
 
-        // Ön kontrol: kullanıcıya anlaşılır mesaj vermek için. Asıl garanti veritabanındaki unique index.
-        if (await _db.Users.AnyAsync(u => u.Email == email, ct))
-            return ServiceResult<AuthUserDto>.Fail(ErrorCode.Duplicate, "Bu e-posta adresi zaten kayıtlı.");
+        var phone = PhoneNumber.Normalize(request.Phone);
+        if (phone is null)
+            return ServiceResult<AuthUserDto>.Fail(ErrorCode.Validation, "Telefon numarası 5XXXXXXXXX biçiminde bir cep telefonu olmalıdır.");
 
-        // Kullanıcı adı büyük/küçük harf duyarsız benzersiz olmalı: transferde alıcı
-        // kullanıcı adıyla küçük harfe çevrilerek aranıyor ("Kadir" ile "kadir" karışmamalı).
-#pragma warning disable CA1862 // EF Core sorgusu: StringComparison SQL'e çevrilemez
-        var usernameKey = username.ToLowerInvariant();
-        if (await _db.Users.AnyAsync(u => u.Username.ToLower() == usernameKey, ct))
-            return ServiceResult<AuthUserDto>.Fail(ErrorCode.Duplicate, "Bu kullanıcı adı alınmış.");
-#pragma warning restore CA1862
+        if (request.BirthDate is not { } birthDate || !AgeRule.IsAdult(birthDate, AgeRule.TodayInTurkey()))
+            return ServiceResult<AuthUserDto>.Fail(ErrorCode.Validation, $"Kayıt için {AgeRule.MinimumAge} yaşından büyük olmalısınız.");
+
+        var nationalIdHash = _nationalIds.Hash(nationalId);
+
+        // Ön kontrol: anlaşılır mesaj için. Asıl garanti veritabanındaki unique index'ler.
+        // Mesaj bilerek hangi bilginin kayıtlı olduğunu söylemez: biri başkasının TC'sini deneyerek
+        // "bu kişinin hesabı var mı?" sorusunun cevabını öğrenemesin.
+        if (await _db.Users.AnyAsync(u => u.Email == email || u.Phone == phone || u.NationalIdHash == nationalIdHash, ct))
+            return ServiceResult<AuthUserDto>.Fail(ErrorCode.Duplicate, DuplicateMessage);
 
         // Kullanıcı + cüzdan + denetim kaydı tek transaction: biri başarısız olursa hiçbiri kalmaz.
         await using var transaction = await _db.Database.BeginTransactionAsync(ct);
 
-        var user = new User { Username = username, Email = email };
+        var user = new User
+        {
+            FirstName = NormalizeName(request.FirstName),
+            LastName = NormalizeName(request.LastName),
+            NationalIdHash = nationalIdHash,
+            NationalIdLast2 = nationalId[^2..],
+            BirthDate = birthDate,
+            Phone = phone,
+            Email = email
+        };
         user.PasswordHash = _hasher.HashPassword(user, request.Password);
         _db.Users.Add(user);
 
@@ -70,32 +83,31 @@ public class AuthService : IAuthService
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {
             _db.ChangeTracker.Clear();
-            return ServiceResult<AuthUserDto>.Fail(ErrorCode.Duplicate, "Bu e-posta veya kullanıcı adı zaten kayıtlı.");
+            return ServiceResult<AuthUserDto>.Fail(ErrorCode.Duplicate, DuplicateMessage);
         }
 
         var wallet = await _wallets.CreateWalletAsync(user.Id, "TRY", ct);
         if (!wallet.Success)
             return ServiceResult<AuthUserDto>.Fail(wallet.Error, wallet.Message ?? "Cüzdan oluşturulamadı.");
 
-        _audit.Add(user.Id, "Kayıt Olundu", new { user.Username });
+        _audit.Add(user.Id, "Kayıt Olundu", new { user.Email });
         await _db.SaveChangesAsync(ct);
 
         await transaction.CommitAsync(ct);
 
-        return ServiceResult<AuthUserDto>.Ok(new AuthUserDto(user.Id, user.Username, user.Email, wallet.Data!.Id));
+        return ServiceResult<AuthUserDto>.Ok(new AuthUserDto(user.Id, user.FullName, user.Email, wallet.Data!.Id));
     }
 
     public async Task<ServiceResult<LoginResponse>> LoginAsync(LoginRequest request, CancellationToken ct = default)
     {
-        var email = request.Email.Trim().ToLowerInvariant();
-        var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == email, ct);
+        var (user, loginName) = await FindForLoginAsync(request.Identifier, ct);
         var now = DateTime.UtcNow;
 
         // Hesap kilitliyse şifreye hiç bakılmaz. Kilit süresince doğru şifre de reddedilir;
         // aksi halde saldırgan denemeye devam edip doğru şifreyi bulduğu an içeri girebilirdi.
         if (user is { LockedUntil: { } lockedUntil } && lockedUntil > now)
         {
-            _audit.Add(user.Id, "Kilitli Hesaba Giriş Denemesi", new { Email = email });
+            _audit.Add(user.Id, "Kilitli Hesaba Giriş Denemesi", new { Giris = loginName });
             await _db.SaveChangesAsync(ct);
             return LockedResult(lockedUntil, now);
         }
@@ -108,7 +120,7 @@ public class AuthService : IAuthService
 
         if (user is null || verification == PasswordVerificationResult.Failed)
         {
-            _audit.Add(user?.Id, "Başarısız Giriş", new { Email = email });
+            _audit.Add(user?.Id, "Başarısız Giriş", new { Giris = loginName });
             await _db.SaveChangesAsync(ct);
 
             if (user is not null && await RegisterFailedAttemptAsync(user.Id, now, ct) is { } newLock)
@@ -119,7 +131,7 @@ public class AuthService : IAuthService
             }
 
             // Her iki durumda da AYNI mesaj: "e-posta yok" ile "şifre yanlış" ayırt edilemez.
-            return ServiceResult<LoginResponse>.Fail(ErrorCode.InvalidCredentials, "E-posta veya şifre hatalı.");
+            return ServiceResult<LoginResponse>.Fail(ErrorCode.InvalidCredentials, "TC kimlik no, e-posta veya şifre hatalı.");
         }
 
         // Başarılı giriş: hatalı deneme sayacı ve süresi dolmuş kilit temizlenir.
@@ -130,7 +142,7 @@ public class AuthService : IAuthService
         if (verification == PasswordVerificationResult.SuccessRehashNeeded)
             user.PasswordHash = _hasher.HashPassword(user, request.Password);
 
-        _audit.Add(user.Id, "Giriş Yapıldı", new { user.Username });
+        _audit.Add(user.Id, "Giriş Yapıldı", new { user.Email });
         var refresh = _tokens.CreateRefreshToken();
         AddRefreshToken(user.Id, refresh);
         await _db.SaveChangesAsync(ct); // giriş kaydı ve yeni refresh token birlikte yazılır
@@ -179,7 +191,7 @@ public class AuthService : IAuthService
 
         var user = stored.User!; // Include ile yüklendi; FK olduğu için her bilet bir kullanıcıya bağlı
         AddRefreshToken(user.Id, next);
-        _audit.Add(user.Id, "Oturum Yenilendi", new { user.Username });
+        _audit.Add(user.Id, "Oturum Yenilendi", new { user.Email });
         await _db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
 
@@ -207,7 +219,7 @@ public class AuthService : IAuthService
         // Token çalınmış olsa bile şifre, mevcut şifre bilinmeden değiştirilemez.
         if (_hasher.VerifyHashedPassword(user, user.PasswordHash, request.CurrentPassword) == PasswordVerificationResult.Failed)
         {
-            _audit.Add(user.Id, "Başarısız Şifre Değiştirme", new { user.Username });
+            _audit.Add(user.Id, "Başarısız Şifre Değiştirme", new { user.Email });
             await _db.SaveChangesAsync(ct);
 
             // 401 değil 400: kullanıcının oturumu geçerli, sadece girdiği mevcut şifre yanlış.
@@ -221,7 +233,7 @@ public class AuthService : IAuthService
         await using var transaction = await _db.Database.BeginTransactionAsync(ct);
 
         user.PasswordHash = _hasher.HashPassword(user, request.NewPassword);
-        _audit.Add(user.Id, "Şifre Değiştirildi", new { user.Username });
+        _audit.Add(user.Id, "Şifre Değiştirildi", new { user.Email });
 
         // Şifre değişince açık bütün oturumlar kapatılır. Şifreyi değiştirmenin sebebi hesabın ele
         // geçirildiği şüphesiyse, saldırganın elindeki refresh token da geçersiz olmalı.
@@ -271,7 +283,7 @@ public class AuthService : IAuthService
     private LoginResponse CreateLoginResponse(User user, NewRefreshToken refresh)
     {
         var access = _tokens.CreateAccessToken(user);
-        return new LoginResponse(access.Token, access.ExpiresAt, user.Id, user.Username, refresh.Token, refresh.ExpiresAt);
+        return new LoginResponse(access.Token, access.ExpiresAt, user.Id, user.FullName, refresh.Token, refresh.ExpiresAt);
     }
 
     // Kullanıcının hâlâ geçerli bütün refresh token'larını tek bir UPDATE ile iptal eder.
@@ -291,6 +303,27 @@ public class AuthService : IAuthService
     // 401: arayüz bu cevabı alınca kullanıcıyı giriş sayfasına yönlendirir.
     private static ServiceResult<LoginResponse> InvalidRefresh() =>
         ServiceResult<LoginResponse>.Fail(ErrorCode.InvalidCredentials, "Oturumun süresi doldu, lütfen tekrar giriş yapın.");
+
+    private const string DuplicateMessage = "Bu e-posta, telefon veya TC kimlik no ile açılmış bir hesap zaten var.";
+
+    // Giriş kutusu tek: 11 haneli sayıysa TC kimlik no (özetiyle aranır), değilse e-posta.
+    // İkinci değer denetim kaydına yazılacak addır; TC'nin tamamı loga hiçbir zaman yazılmaz.
+    private async Task<(User? User, string LoginName)> FindForLoginAsync(string identifier, CancellationToken ct)
+    {
+        var value = identifier.Trim();
+        if (NationalId.LooksLikeNationalId(value))
+        {
+            var hash = _nationalIds.Hash(value);
+            return (await _db.Users.FirstOrDefaultAsync(u => u.NationalIdHash == hash, ct), NationalId.Mask(value[^2..]));
+        }
+
+        var email = value.ToLowerInvariant();
+        return (await _db.Users.FirstOrDefaultAsync(u => u.Email == email, ct), email);
+    }
+
+    // "  ali   rıza " → "ali rıza": baştaki/sondaki ve kelimeler arasındaki fazla boşluklar atılır.
+    private static string NormalizeName(string name) =>
+        string.Join(' ', name.Split(' ', StringSplitOptions.RemoveEmptyEntries));
 
     private static ServiceResult<LoginResponse> LockedResult(DateTime lockedUntil, DateTime now)
     {

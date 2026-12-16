@@ -103,7 +103,7 @@ public class AccountLockoutTests
     {
         await using var db = _fx.CreateDbContext();
         return await AuthTestData.CreateAuthService(db)
-            .LoginAsync(new LoginRequest { Email = email, Password = password });
+            .LoginAsync(new LoginRequest { Identifier = email, Password = password });
     }
 
     private async Task<string> RegisterAsync()
@@ -113,7 +113,7 @@ public class AccountLockoutTests
 
         await using var db = _fx.CreateDbContext();
         var result = await AuthTestData.CreateAuthService(db)
-            .RegisterAsync(new RegisterRequest { Username = $"kilit_{id}", Email = email, Password = Password });
+            .RegisterAsync(AuthTestData.NewRegisterRequest(Password, email));
         Assert.True(result.Success, result.Message);
 
         return email;

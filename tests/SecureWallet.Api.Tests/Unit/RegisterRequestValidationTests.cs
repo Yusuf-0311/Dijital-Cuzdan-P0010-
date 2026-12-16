@@ -1,41 +1,79 @@
 using System.ComponentModel.DataAnnotations;
 using SecureWallet.Api.Dtos;
+using SecureWallet.Api.Tests.Infrastructure;
 
 namespace SecureWallet.Api.Tests.Unit;
 
 public class RegisterRequestValidationTests
 {
-    private static List<ValidationResult> Validate(RegisterRequest request)
+    private static List<ValidationResult> Validate(object request)
     {
         var results = new List<ValidationResult>();
         Validator.TryValidateObject(request, new ValidationContext(request), results, validateAllProperties: true);
         return results;
     }
 
-    private static RegisterRequest Valid() => new()
-    {
-        Username = "kadir_01",
-        Email = "kadir@test.local",
-        Password = "Sifre1234"
-    };
+    private static bool HasErrorFor(RegisterRequest request, string member) =>
+        Validate(request).Any(r => r.MemberNames.Contains(member));
 
     [Fact]
     public void ValidRequest_HasNoErrors()
     {
-        Assert.Empty(Validate(Valid()));
+        Assert.Empty(Validate(AuthTestData.NewRegisterRequest()));
     }
 
     [Theory]
-    [InlineData("ab")]                 // çok kısa
-    [InlineData("kadir yilmaz")]       // boşluk
-    [InlineData("kadir@x")]            // özel karakter
-    [InlineData("")]                   // boş
-    public void InvalidUsername_IsRejected(string username)
+    [InlineData("Ayşe")]
+    [InlineData("Ali Rıza")]
+    [InlineData("O'Brien")]
+    [InlineData("Çağrı")]
+    public void ValidNames_AreAccepted(string name)
     {
-        var request = Valid();
-        request.Username = username;
+        var request = AuthTestData.NewRegisterRequest();
+        request.FirstName = name;
+        request.LastName = name;
 
-        Assert.Contains(Validate(request), r => r.MemberNames.Contains(nameof(RegisterRequest.Username)));
+        Assert.Empty(Validate(request));
+    }
+
+    [Theory]
+    [InlineData("A")]          // çok kısa
+    [InlineData("Ali2")]       // rakam
+    [InlineData("Ali  Veli")]  // iki boşluk
+    [InlineData("<script>")]   // özel karakter
+    [InlineData("")]
+    public void InvalidNames_AreRejected(string name)
+    {
+        var request = AuthTestData.NewRegisterRequest();
+        request.FirstName = name;
+        request.LastName = name;
+
+        Assert.True(HasErrorFor(request, nameof(RegisterRequest.FirstName)));
+        Assert.True(HasErrorFor(request, nameof(RegisterRequest.LastName)));
+    }
+
+    [Theory]
+    [InlineData("0123456789a")]
+    [InlineData("01234567890")] // 0 ile başlıyor
+    [InlineData("123456789")]   // kısa
+    [InlineData("")]
+    public void BadlyFormattedNationalId_IsRejected(string nationalId)
+    {
+        var request = AuthTestData.NewRegisterRequest();
+        request.NationalId = nationalId;
+
+        Assert.True(HasErrorFor(request, nameof(RegisterRequest.NationalId)));
+    }
+
+    [Fact]
+    public void MissingBirthDateOrPhone_IsRejected()
+    {
+        var request = AuthTestData.NewRegisterRequest();
+        request.BirthDate = null;
+        request.Phone = "";
+
+        Assert.True(HasErrorFor(request, nameof(RegisterRequest.BirthDate)));
+        Assert.True(HasErrorFor(request, nameof(RegisterRequest.Phone)));
     }
 
     [Theory]
@@ -43,10 +81,10 @@ public class RegisterRequestValidationTests
     [InlineData("")]
     public void InvalidEmail_IsRejected(string email)
     {
-        var request = Valid();
+        var request = AuthTestData.NewRegisterRequest();
         request.Email = email;
 
-        Assert.Contains(Validate(request), r => r.MemberNames.Contains(nameof(RegisterRequest.Email)));
+        Assert.True(HasErrorFor(request, nameof(RegisterRequest.Email)));
     }
 
     [Theory]
@@ -56,18 +94,27 @@ public class RegisterRequestValidationTests
     [InlineData("")]
     public void WeakPassword_IsRejected(string password)
     {
-        var request = Valid();
+        var request = AuthTestData.NewRegisterRequest();
         request.Password = password;
 
-        Assert.Contains(Validate(request), r => r.MemberNames.Contains(nameof(RegisterRequest.Password)));
+        Assert.True(HasErrorFor(request, nameof(RegisterRequest.Password)));
     }
 
     [Fact]
     public void TooLongPassword_IsRejected()
     {
-        var request = Valid();
+        var request = AuthTestData.NewRegisterRequest();
         request.Password = new string('a', 128) + "1";
 
-        Assert.Contains(Validate(request), r => r.MemberNames.Contains(nameof(RegisterRequest.Password)));
+        Assert.True(HasErrorFor(request, nameof(RegisterRequest.Password)));
+    }
+
+    [Fact]
+    public void LoginRequest_RequiresIdentifierAndPassword()
+    {
+        var results = Validate(new LoginRequest());
+
+        Assert.Contains(results, r => r.MemberNames.Contains(nameof(LoginRequest.Identifier)));
+        Assert.Contains(results, r => r.MemberNames.Contains(nameof(LoginRequest.Password)));
     }
 }

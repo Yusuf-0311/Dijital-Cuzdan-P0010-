@@ -51,7 +51,7 @@ public class WalletNumberFlowTests
         Assert.True(result.Success, result.Message);
         Assert.Equal(receiver.WalletId, result.Data!.WalletId);
         Assert.Equal(number, result.Data.WalletNumber);
-        Assert.Equal(receiver.Username[..2] + "***", result.Data.MaskedName);
+        Assert.Equal(NameMasker.Mask(receiver.FullName), result.Data.MaskedName);
     }
 
     [Fact]
@@ -69,19 +69,5 @@ public class WalletNumberFlowTests
 
         Assert.Equal(ErrorCode.NotFound, result.Error);
         Assert.Equal(500m, await TestData.GetBalanceAsync(_fx, sender.WalletId));
-    }
-
-    [Fact]
-    public async Task Register_RejectsUsernameThatLooksLikeWalletNumber()
-    {
-        await using var db = _fx.CreateDbContext();
-        var result = await AuthTestData.CreateAuthService(db).RegisterAsync(new RegisterRequest
-        {
-            Username = "sw00000422",
-            Email = $"{Guid.NewGuid():N}@test.local",
-            Password = "Sifre1234"
-        });
-
-        Assert.Equal(ErrorCode.Validation, result.Error);
     }
 }

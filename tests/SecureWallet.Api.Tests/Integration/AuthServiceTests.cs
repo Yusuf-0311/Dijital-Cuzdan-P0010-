@@ -20,7 +20,7 @@ public class AuthServiceTests
     private static RegisterRequest NewRequest(string password = "Sifre1234")
     {
         var name = "k" + Guid.NewGuid().ToString("N")[..10];
-        return new RegisterRequest { Username = name, Email = $"{name}@test.local", Password = password };
+        return AuthTestData.NewRegisterRequest(password, $"{name}@test.local");
     }
 
     [Fact]
@@ -90,21 +90,99 @@ public class AuthServiceTests
     }
 
     [Fact]
-    public async Task Register_DuplicateUsername_InDifferentCase_IsRejected_AndCreatesNothing()
+    public async Task Register_SameNationalId_OrSamePhone_IsRejected_AndCreatesNothing()
     {
         var first = NewRequest();
         await using (var db = _fx.CreateDbContext())
             Assert.True((await CreateService(db).RegisterAsync(first)).Success);
 
-        var second = NewRequest();
-        second.Username = first.Username.ToUpperInvariant();
+        var sameNationalId = NewRequest();
+        sameNationalId.NationalId = first.NationalId;
+        var samePhone = NewRequest();
+        samePhone.Phone = "+90 " + first.Phone; // farklı yazılmış aynı numara
 
-        await using var db2 = _fx.CreateDbContext();
-        var result = await CreateService(db2).RegisterAsync(second);
+        foreach (var request in new[] { sameNationalId, samePhone })
+        {
+            await using var db = _fx.CreateDbContext();
+            var result = await CreateService(db).RegisterAsync(request);
 
-        Assert.Equal(ErrorCode.Duplicate, result.Error);
+            Assert.Equal(ErrorCode.Duplicate, result.Error);
+            await using var check = _fx.CreateDbContext();
+            Assert.False(await check.Users.AnyAsync(u => u.Email == request.Email)); // yarım kayıt kalmadı
+        }
+    }
+
+    [Fact]
+    public async Task Register_StoresOnlyNationalIdHashAndLastTwoDigits_AndNormalizesPhoneAndNames()
+    {
+        var request = NewRequest();
+        var p = request.Phone;
+        request.Phone = $"0{p[..3]} {p[3..6]} {p[6..8]} {p[8..]}"; // "0532 123 45 67"
+        request.FirstName = "  Ali   Rıza ";
+        request.LastName = "Öztürk";
+
+        await using var db = _fx.CreateDbContext();
+        var result = await CreateService(db).RegisterAsync(request);
+        Assert.True(result.Success, result.Message);
+        Assert.Equal("Ali Rıza Öztürk", result.Data!.FullName);
 
         await using var check = _fx.CreateDbContext();
-        Assert.False(await check.Users.AnyAsync(u => u.Email == second.Email)); // yarım kayıt kalmadı
+        var user = await check.Users.SingleAsync(u => u.Id == result.Data.Id);
+
+        Assert.Equal(AuthTestData.NationalIds.Hash(request.NationalId), user.NationalIdHash);
+        Assert.NotEqual(request.NationalId, user.NationalIdHash);
+        Assert.Equal(64, user.NationalIdHash!.Length);
+        Assert.Equal(request.NationalId[^2..], user.NationalIdLast2);
+        Assert.Equal(p, user.Phone);
+        Assert.Equal(request.BirthDate, user.BirthDate);
+
+        // TC'nin tamamı hiçbir sütunda ve denetim kaydında geçmez.
+        var auditDetails = await check.AuditLogs.Where(a => a.UserId == user.Id).Select(a => a.Details).ToListAsync();
+        Assert.DoesNotContain(auditDetails, d => d != null && d.Contains(request.NationalId));
+    }
+
+    [Theory]
+    [InlineData("10000000147")] // kontrol hanesi yanlış
+    [InlineData("00000000146")] // 0 ile başlıyor
+    [InlineData("1000000014")]  // 10 hane
+    public async Task Register_InvalidNationalId_IsRejected(string nationalId)
+    {
+        var request = NewRequest();
+        request.NationalId = nationalId;
+
+        await using var db = _fx.CreateDbContext();
+        var result = await CreateService(db).RegisterAsync(request);
+
+        Assert.Equal(ErrorCode.Validation, result.Error);
+    }
+
+    [Theory]
+    [InlineData("4321234567")]   // 5 ile başlamıyor (sabit hat)
+    [InlineData("532123456")]    // eksik hane
+    [InlineData("532-ABC-4567")] // harf
+    public async Task Register_InvalidPhone_IsRejected(string phone)
+    {
+        var request = NewRequest();
+        request.Phone = phone;
+
+        await using var db = _fx.CreateDbContext();
+        Assert.Equal(ErrorCode.Validation, (await CreateService(db).RegisterAsync(request)).Error);
+    }
+
+    [Fact]
+    public async Task Register_Under18_OrWithoutBirthDate_IsRejected()
+    {
+        var minor = NewRequest();
+        minor.BirthDate = AgeRule.TodayInTurkey().AddYears(-17);
+        var noBirthDate = NewRequest();
+        noBirthDate.BirthDate = null;
+
+        foreach (var request in new[] { minor, noBirthDate })
+        {
+            await using var db = _fx.CreateDbContext();
+            var result = await CreateService(db).RegisterAsync(request);
+            Assert.Equal(ErrorCode.Validation, result.Error);
+            Assert.Contains("18", result.Message);
+        }
     }
 }

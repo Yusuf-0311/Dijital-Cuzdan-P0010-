@@ -33,6 +33,7 @@ services:
       # Sunucu adı "db": Docker'ın iç ağında veritabanı servisinin adı.
       ConnectionStrings__DefaultConnection: "Host=db;Port=5432;Database=SecureWalletDB;Username=wallet_admin;Password=${POSTGRES_PASSWORD}"
       Jwt__Key: ${JWT_KEY:?.env dosyasinda JWT_KEY tanimli olmali (en az 32 karakter)}
+      Security__NationalIdKey: ${NATIONAL_ID_KEY:?.env dosyasinda NATIONAL_ID_KEY tanimli olmali (en az 32 karakter)}
       Database__MigrateOnStartup: "true" # tablolar ilk açılışta oluşturulur
     ports:
       - "${API_PORT:-8080}:8080"

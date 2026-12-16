@@ -24,7 +24,7 @@ public class TransferServiceTests
 
         Assert.True(result.Success, result.Message);
         Assert.Equal("Transfer", result.Data!.Type);
-        Assert.Equal(receiver.Username, result.Data.Counterparty);
+        Assert.Equal(receiver.FullName, result.Data.Counterparty);
         Assert.Equal(150m, result.Data.BalanceAfter);
         Assert.Equal(150m, await TestData.GetBalanceAsync(_fx, sender.WalletId));
         Assert.Equal(60m, await TestData.GetBalanceAsync(_fx, receiver.WalletId));
@@ -34,19 +34,21 @@ public class TransferServiceTests
         var history = await TestData.CreateWalletService(read).GetTransactionsAsync(receiver.UserId, new TransactionFilter("Transfer", null, null));
         var item = Assert.Single(history.Data!.Items);
         Assert.Equal("In", item.Direction);
-        Assert.Equal(sender.Username, item.Counterparty);
+        Assert.Equal(sender.FullName, item.Counterparty);
         Assert.Equal(60m, item.BalanceAfter);
     }
 
     [Fact]
-    public async Task Transfer_ByUsername_Works()
+    public async Task Transfer_ByPhone_InAnyCommonFormat_Works()
     {
         var sender = await TestData.CreateUserWithWalletAsync(_fx, balance: 20m);
         var receiver = await TestData.CreateUserWithWalletAsync(_fx);
+        var p = receiver.Phone; // "5321234567" -> "0 (532) 123 45 67"
+        var typed = $"0 ({p[..3]}) {p[3..6]} {p[6..8]} {p[8..]}";
 
         await using var db = _fx.CreateDbContext();
         var result = await TestData.CreateTransferService(db).TransferAsync(
-            sender.UserId, new TransferRequest(receiver.Username, null, 20m, null));
+            sender.UserId, new TransferRequest(typed, null, 20m, null));
 
         Assert.True(result.Success, result.Message);
         Assert.Equal(0m, await TestData.GetBalanceAsync(_fx, sender.WalletId));
@@ -135,8 +137,9 @@ public class TransferServiceTests
 
         Assert.True(result.Success);
         Assert.Equal(receiver.WalletId, result.Data!.WalletId);
-        Assert.Equal(receiver.Username[..2] + "***", result.Data.MaskedName);
-        Assert.DoesNotContain(receiver.Username, result.Data.MaskedName);
+        Assert.Equal(NameMasker.Mask(receiver.FullName), result.Data.MaskedName); // "u1*** Te***"
+        Assert.EndsWith(" Te***", result.Data.MaskedName);
+        Assert.DoesNotContain(receiver.FullName, result.Data.MaskedName);
     }
 
     [Fact]
@@ -162,5 +165,7 @@ public class TransferServiceTests
         Assert.Equal(second.WalletId, result.Data[0].WalletId); // en son gönderilen önce
         Assert.Equal(first.WalletId, result.Data[1].WalletId);
         Assert.Equal(2, result.Data[1].TransferCount);
+        Assert.Equal(NameMasker.Mask(second.FullName), result.Data[0].MaskedName); // ad tam görünmez
+        Assert.Equal(WalletNumber.Format(second.WalletId), result.Data[0].WalletNumber);
     }
 }

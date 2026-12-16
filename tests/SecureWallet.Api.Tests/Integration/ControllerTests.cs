@@ -104,7 +104,7 @@ public class ControllerTests
         Assert.Equal(receiver.WalletId, recipient.WalletId);
 
         var tx = ControllerTestHelper.OkValue<TransactionDto>(
-            await controller.Transfer(new TransferRequest(receiver.Username, null, 40m, null), ct));
+            await controller.Transfer(new TransferRequest(receiver.Phone, null, 40m, null), ct));
         Assert.Equal(60m, tx.BalanceAfter);
 
         var recent = ControllerTestHelper.OkValue<IReadOnlyList<RecentRecipientDto>>(await controller.RecentRecipients(5, ct));

@@ -23,12 +23,15 @@ dotnet ef database update
 > JWT gizli anahtarı da aynı şekilde user-secrets ile tutulmalı:
 > `dotnet user-secrets set "Jwt:Key" "<en az 32 karakterlik rastgele anahtar>"`
 
+> TC kimlik no özetinin anahtarı da (JWT anahtarından farklı olmalı):
+> `dotnet user-secrets set "Security:NationalIdKey" "<en az 32 karakterlik rastgele anahtar>"`
+
 ## Docker ile tek komutta çalıştırma (veritabanı + API + web arayüzü)
 
 Gereksinim: Docker Desktop. .NET SDK gerekmez.
 
 ```bash
-cp .env.example .env     # POSTGRES_PASSWORD ve JWT_KEY değerlerini değiştir (JWT_KEY en az 32 karakter)
+cp .env.example .env     # POSTGRES_PASSWORD, JWT_KEY ve NATIONAL_ID_KEY değerlerini değiştir (anahtarlar en az 32 karakter)
 docker compose up -d --build
 ```
 
