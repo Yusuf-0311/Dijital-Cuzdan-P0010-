@@ -25,6 +25,7 @@ builder.Services.AddWalletServices(builder.Configuration);
 builder.Services.AddAuthServices();
 builder.Services.AddWebClientCors(builder.Configuration);
 builder.Services.AddJwtAuthentication(builder.Configuration);
+builder.Services.AddNationalIdProtection(builder.Configuration);
 builder.Services.AddAppHealthChecks();
 
 var app = builder.Build();

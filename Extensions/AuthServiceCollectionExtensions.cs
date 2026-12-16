@@ -16,6 +16,24 @@ public static class AuthServiceCollectionExtensions
         services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
         services.AddScoped<ITokenService, TokenService>();
         services.AddScoped<IAuthService, AuthService>();
+        services.AddSingleton<INationalIdProtector, NationalIdProtector>();
+        return services;
+    }
+
+    /// <summary>
+    /// TC kimlik no özetinin gizli anahtarını yükler. Anahtar yoksa veya kısaysa uygulama hiç açılmaz:
+    /// anahtarsız (ya da herkesin bildiği bir anahtarla) çalışan bir sunucu TC'leri korumamış olur.
+    /// </summary>
+    public static IServiceCollection AddNationalIdProtection(this IServiceCollection services, IConfiguration configuration)
+    {
+        var section = configuration.GetSection(NationalIdOptions.SectionName);
+        var key = section.Get<NationalIdOptions>()?.NationalIdKey;
+
+        if (string.IsNullOrWhiteSpace(key) || key.Length < 32)
+            throw new InvalidOperationException(
+                "Security:NationalIdKey tanımlı değil veya 32 karakterden kısa. user-secrets ile ayarlayın (bkz. SETUP.md).");
+
+        services.AddOptions<NationalIdOptions>().Bind(section).ValidateDataAnnotations().ValidateOnStart();
         return services;
     }
 
