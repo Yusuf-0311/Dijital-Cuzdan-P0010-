@@ -93,7 +93,10 @@ public class AppDbContext : DbContext
             {
                 t.HasCheckConstraint("CK_Transactions_Amount_Positive", "\"Amount\" > 0");
 
-                // İşlem tipine göre gönderen/alıcı kuralı
+                // İşlem tipine göre gönderen/alıcı kuralı.
+                // ReplaceLineEndings: çok satırlı SQL Windows'ta \r\n, Linux'ta \n ile derlenir; EF bunu
+                // "model değişti" sanıp her Windows migration'ında kısıtı silip yeniden ekliyordu.
+                // Metin her ortamda \n'e çevrilerek snapshot ile hep aynı kalır.
                 t.HasCheckConstraint("CK_Transactions_Type_Wallets", $"""
                     ("Type" = '{nameof(TransactionType.Deposit)}'
                         AND "SenderWalletId" IS NULL AND "ReceiverWalletId" IS NOT NULL)
@@ -102,14 +105,14 @@ public class AppDbContext : DbContext
                     OR ("Type" = '{nameof(TransactionType.Transfer)}'
                         AND "SenderWalletId" IS NOT NULL AND "ReceiverWalletId" IS NOT NULL
                         AND "SenderWalletId" <> "ReceiverWalletId")
-                    """);
+                    """.ReplaceLineEndings("\n"));
 
                 // Fatura ödemesinde kurum ve abone no zorunlu; diğer işlemlerde kurum olmaz.
                 t.HasCheckConstraint("CK_Transactions_Payment_Biller", $"""
                     ("Type" = '{nameof(TransactionType.Payment)}'
                         AND "BillerId" IS NOT NULL AND "SubscriberNo" IS NOT NULL)
                     OR ("Type" <> '{nameof(TransactionType.Payment)}' AND "BillerId" IS NULL)
-                    """);
+                    """.ReplaceLineEndings("\n"));
             });
         });
 
