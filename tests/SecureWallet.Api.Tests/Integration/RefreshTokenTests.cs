@@ -178,7 +178,7 @@ public class RefreshTokenTests
     {
         await using var db = _fx.CreateDbContext();
         var result = await AuthTestData.CreateAuthService(db)
-            .LoginAsync(new LoginRequest { Email = email, Password = Password });
+            .LoginAsync(new LoginRequest { Identifier = email, Password = Password });
         Assert.True(result.Success, result.Message);
         return result.Data!;
     }
@@ -190,7 +190,7 @@ public class RefreshTokenTests
 
         await using var db = _fx.CreateDbContext();
         var result = await AuthTestData.CreateAuthService(db)
-            .RegisterAsync(new RegisterRequest { Username = $"yenile_{id}", Email = email, Password = Password });
+            .RegisterAsync(AuthTestData.NewRegisterRequest(Password, email));
         Assert.True(result.Success, result.Message);
 
         return (result.Data!.Id, email);

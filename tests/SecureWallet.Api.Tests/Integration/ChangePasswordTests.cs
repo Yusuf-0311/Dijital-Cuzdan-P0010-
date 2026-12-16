@@ -108,7 +108,7 @@ public class ChangePasswordTests
     {
         await using var db = _fx.CreateDbContext();
         return await AuthTestData.CreateAuthService(db)
-            .LoginAsync(new LoginRequest { Email = email, Password = password });
+            .LoginAsync(new LoginRequest { Identifier = email, Password = password });
     }
 
     private async Task<(int UserId, string Email)> RegisterAsync()
@@ -118,7 +118,7 @@ public class ChangePasswordTests
 
         await using var db = _fx.CreateDbContext();
         var result = await AuthTestData.CreateAuthService(db)
-            .RegisterAsync(new RegisterRequest { Username = $"sifre_{id}", Email = email, Password = OldPassword });
+            .RegisterAsync(AuthTestData.NewRegisterRequest(OldPassword, email));
         Assert.True(result.Success, result.Message);
 
         return (result.Data!.Id, email);

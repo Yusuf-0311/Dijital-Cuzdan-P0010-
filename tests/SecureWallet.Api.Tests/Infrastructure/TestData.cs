@@ -6,7 +6,7 @@ using SecureWallet.Api.Services;
 
 namespace SecureWallet.Api.Tests.Infrastructure;
 
-public sealed record TestUser(int UserId, int WalletId, string Username, string Email);
+public sealed record TestUser(int UserId, int WalletId, string FullName, string Email, string Phone);
 
 /// <summary>Testler için kullanıcı/cüzdan oluşturma ve servis kurma yardımcıları.</summary>
 public static class TestData
@@ -22,14 +22,21 @@ public static class TestData
         db.Wallets.Add(wallet);
         await db.SaveChangesAsync();
 
-        return new TestUser(user.Id, wallet.Id, user.Username, user.Email);
+        return new TestUser(user.Id, wallet.Id, user.FullName, user.Email, user.Phone!);
     }
 
     public static async Task<User> CreateUserAsync(PostgresFixture fx)
     {
         await using var db = fx.CreateDbContext();
         var name = "u" + Guid.NewGuid().ToString("N")[..12];
-        var user = new User { Username = name, Email = $"{name}@test.local", PasswordHash = "test-hash" };
+        var user = new User
+        {
+            FirstName = name,
+            LastName = "Test",
+            Email = $"{name}@test.local",
+            Phone = AuthTestData.NewPhone(),
+            PasswordHash = "test-hash"
+        };
         db.Users.Add(user);
         await db.SaveChangesAsync();
         return user;

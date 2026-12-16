@@ -30,7 +30,7 @@ public class TokenServiceTests
     [Fact]
     public async Task Token_IsValid_AndCarriesUserId()
     {
-        var token = CreateService().CreateAccessToken(new User { Id = 42, Username = "kadir" });
+        var token = CreateService().CreateAccessToken(new User { Id = 42, FirstName = "Kadir", LastName = "Temiz" });
 
         var result = await new JsonWebTokenHandler().ValidateTokenAsync(token.Token, ValidationWith(Settings.Key));
 
@@ -42,7 +42,7 @@ public class TokenServiceTests
     public void Token_ExpiresAfterConfiguredMinutes()
     {
         var before = DateTime.UtcNow;
-        var token = CreateService().CreateAccessToken(new User { Id = 1, Username = "kadir" });
+        var token = CreateService().CreateAccessToken(new User { Id = 1, FirstName = "Kadir", LastName = "Temiz" });
 
         Assert.InRange(token.ExpiresAt, before.AddMinutes(14), before.AddMinutes(16));
     }
@@ -50,7 +50,7 @@ public class TokenServiceTests
     [Fact]
     public async Task Token_SignedWithAnotherKey_IsRejected()
     {
-        var token = CreateService().CreateAccessToken(new User { Id = 42, Username = "kadir" });
+        var token = CreateService().CreateAccessToken(new User { Id = 42, FirstName = "Kadir", LastName = "Temiz" });
 
         var result = await new JsonWebTokenHandler().ValidateTokenAsync(token.Token, ValidationWith(new string('x', 48)));
 
@@ -60,11 +60,12 @@ public class TokenServiceTests
     [Fact]
     public void Token_DoesNotContainEmailOrPasswordHash()
     {
-        var user = new User { Id = 7, Username = "kadir", Email = "kadir@ornek.com", PasswordHash = "GIZLI_HASH" };
+        var user = new User { Id = 7, FirstName = "Kadir", LastName = "Temiz", Email = "kadir@ornek.com", PasswordHash = "GIZLI_HASH", NationalIdHash = "GIZLI_TC_OZETI" };
 
         var jwt = new JsonWebToken(CreateService().CreateAccessToken(user).Token);
 
-        Assert.DoesNotContain(jwt.Claims, c => c.Value.Contains("kadir@ornek.com") || c.Value.Contains("GIZLI_HASH"));
+        Assert.DoesNotContain(jwt.Claims, c => c.Value.Contains("kadir@ornek.com") || c.Value.Contains("GIZLI_HASH") || c.Value.Contains("GIZLI_TC_OZETI"));
+        Assert.Equal("Kadir Temiz", jwt.GetClaim(JwtRegisteredClaimNames.UniqueName).Value); // PDF'teki "Sayın ..." için
     }
 
     [Fact]
