@@ -5,7 +5,7 @@
 [![Quality gate status](https://sonarcloud.io/api/project_badges/measure?project=Yusuf-0311_Dijital-Cuzdan-P0010&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=Yusuf-0311_Dijital-Cuzdan-P0010)
 [![Coverage](https://sonarcloud.io/api/project_badges/measure?project=Yusuf-0311_Dijital-Cuzdan-P0010&metric=coverage)](https://sonarcloud.io/summary/new_code?id=Yusuf-0311_Dijital-Cuzdan-P0010)
 
-Kullanıcıların hesap bakiyelerini yönetebildiği, birbirlerine para transferi yapabildiği, para yatırıp çekebildiği, fatura gibi sık kullanılan ödemeleri tek tıkla yapabildiği ve tüm işlem geçmişini dekontlarıyla görüntüleyebildiği bir dijital cüzdan uygulaması: ASP.NET Core Web API ve aynı adresten sunulan web arayüzü. `docker compose up` ile tek komutta çalışır.
+Kullanıcıların hesap bakiyelerini yönetebildiği, birbirlerine para transferi yapabildiği, para yatırıp çekebildiği, faturalarını kurum ve abone numarasıyla sorgulayıp ödeyebildiği ve tüm işlem geçmişini dekontlarıyla görüntüleyebildiği bir dijital cüzdan uygulaması: ASP.NET Core Web API ve aynı adresten sunulan web arayüzü. `docker compose up` ile tek komutta çalışır.
 
 Bu proje **Yapay Zeka ile Yazılım Geliştirme** dersi kapsamında geliştirilmiştir.
 
@@ -37,7 +37,7 @@ Bu proje **Yapay Zeka ile Yazılım Geliştirme** dersi kapsamında geliştirilm
 | Cüzdan | Kayıtta otomatik cüzdan oluşturma, bakiye görüntüleme |
 | Para hareketleri | Para yatırma, para çekme |
 | Transfer | E-posta, kullanıcı adı veya cüzdan Id'si ile transfer; göndermeden önce maskeli alıcı onayı; son alıcılar listesi |
-| Ödemeler | Kurum listesi (elektrik, su, doğalgaz, internet, mobil, harç), fatura ödeme, sık kullanılan ödemeleri kaydetme ve tek tıkla ödeme |
+| Fatura ödeme | Tür → (elektrik/su/doğalgazda) şehir → kurum → abone no ile sorgulama; abone adı maskeli, ödenmemiş faturalar son ödeme tarihiyle, gecikmişler işaretli. En eskiden başlayarak bir veya birkaç fatura tek işlemle ödenir; tutar sunucuda hesaplanır, aynı fatura iki kez ödenemez. Sık kullanılan ödemeler kaydedilir |
 | Geçmiş | Sayfalı işlem geçmişi; tip ve tarih aralığına göre filtreleme; karşı taraf ve işlem sonrası bakiye bilgisi |
 | Dekont | Referans numarasıyla işlem detayı (yalnızca işlemin tarafları görebilir) |
 | Denetim | Tüm para hareketleri IP adresiyle birlikte denetim kaydına (audit log) yazılır |
@@ -121,6 +121,8 @@ erDiagram
     Billers ||--o{ Transactions : "ödenen kurum"
     Users ||--o{ SavedPayments : "kaydeder"
     Billers ||--o{ SavedPayments : "kurum"
+    Billers ||--o{ PaidBills : "kurum"
+    Transactions ||--o{ PaidBills : "kapatır"
     Users ||--o{ AuditLogs : "işlem yapar"
 
     Users {
@@ -153,8 +155,19 @@ erDiagram
     Billers {
         int Id PK
         varchar Name UK
+        varchar ShortName
         varchar Category
+        varchar City
         varchar SubscriberNoLabel
+    }
+    PaidBills {
+        int Id PK
+        int BillerId FK
+        varchar SubscriberNo
+        int Period "yyyyMM"
+        numeric Amount "CHECK > 0"
+        int TransactionId FK
+        timestamptz PaidAt
     }
     SavedPayments {
         int Id PK
@@ -182,6 +195,7 @@ Veritabanı, servis katmanı atlansa bile hatalı veriyi reddeder (savunma derin
 | `CK_Transactions_Amount_Positive` | Sıfır veya negatif tutarlı işlem olamaz |
 | `CK_Transactions_Type_Wallets` | Yatırmada sadece alıcı, çekme/ödemede sadece gönderen, transferde ikisi de dolu ve farklı olmalı |
 | `CK_Transactions_Payment_Biller` | Ödemede kurum ve abone no zorunlu |
+| Unique: `PaidBills (BillerId, SubscriberNo, Period)` | Aynı fatura iki kez ödenemez; aynı anda gelen iki ödemenin ikincisi reddedilir, para düşmez |
 | Unique: `Email`, `Username`, `ReferenceNo`, `Wallets.UserId` | Tekrarlı kayıt engeli |
 
 ## Kurulum
@@ -228,7 +242,7 @@ Ayrıntılar için [SETUP.md](SETUP.md) dosyasına bakın.
 
 ## API uç noktaları
 
-Tüm cüzdan uç noktaları `Authorization: Bearer <token>` ister. Para hareketi yapan uç noktalarda kullanıcı başına dakikada 10 istek sınırı vardır.
+Tüm cüzdan uç noktaları `Authorization: Bearer <token>` ister. Para hareketi yapan uç noktalarda kullanıcı başına dakikada 10, fatura sorgulamada dakikada 30 istek sınırı vardır.
 
 | Metot | Yol | Açıklama |
 |---|---|---|
@@ -247,12 +261,40 @@ Tüm cüzdan uç noktaları `Authorization: Bearer <token>` ister. Para hareketi
 | GET | `/api/transfers/recipient?query=` | Alıcıyı doğrula (maskeli ad); kullanıcı adı, e-posta veya cüzdan numarası |
 | POST | `/api/transfers` | Transfer `{ "recipient": "ali@ornek.com", "amount": 50 }`; alıcı cüzdan numarası da olabilir (`"SW 0000 0422"`) |
 | GET | `/api/transfers/recent-recipients` | Son alıcılar |
-| GET | `/api/payments/billers` | Kurumlar. `?category=Electricity` |
-| POST | `/api/payments/pay` | Fatura öde `{ "billerId": 1, "subscriberNo": "1234567", "amount": 245.5, "saveForLater": true, "nickname": "Ev elektriği" }` |
+| GET | `/api/payments/categories` | Fatura türleri ve şehir seçimi gerekip gerekmediği (`requiresCity`) |
+| GET | `/api/payments/cities?category=Water` | Kategoride kurumu olan şehirler |
+| GET | `/api/payments/billers` | Kurumlar. `?category=Water&city=Hatay` |
+| POST | `/api/payments/inquiry` | Fatura sorgula `{ "billerId": 12, "subscriberNo": "1000002" }`: maskeli abone adı, ödenmemiş faturalar (en eski önce, `isOverdue`), toplam. Kayıt yoksa 404 |
+| POST | `/api/payments/pay-bills` | Seçilen faturaları öde `{ "billerId": 12, "subscriberNo": "1000002", "billIds": [202609, 202610], "saveForLater": true, "nickname": "Ev suyu" }`. Tutar gönderilmez, faturalardan hesaplanır |
 | GET | `/api/payments/saved` | Kayıtlı ödemeler (en çok kullanılan önce) |
 | POST | `/api/payments/saved` | Kayıtlı ödeme ekle |
 | DELETE | `/api/payments/saved/{id}` | Kayıtlı ödemeyi sil |
-| POST | `/api/payments/saved/{id}/pay` | Kayıtlı ödemeyle öde `{ "amount": 245.5 }` |
+
+Abone numarası sorguda URL'de değil istek gövdesinde gider; böylece istek loglarına kişisel veri düşmez.
+
+### Demo verisi
+
+Kurumlar ve faturalar **kurgusaldır**; gerçek kurumlarla ilgisi yoktur. Gerçek bir uygulamada faturalar kurumun kendi servisinden sorgulanırdı; bu projede kurum sistemi `DemoBillProvider` ile taklit edilir, cüzdan yalnızca hangi faturaların ödendiğini (`PaidBills`) tutar.
+
+| Kategori | Kurumlar | Abone no biçimi |
+|---|---|---|
+| Elektrik | Ankara AKEDAŞ, İstanbul BKEDAŞ, İzmir EKEDAŞ, Hatay AMEDAŞ | 7 hane |
+| Su | Ankara AKSU, İstanbul MKSU, İzmir KÖSKİ, Hatay AVSU | 7 hane |
+| Doğalgaz | Ankara AKGAZ, İstanbul MARGAZ, İzmir KORGAZ, Hatay AMGAZ | 7 hane |
+| İnternet | HızlıNet, FiberYol, Anadolu Net, Kuzey Telekom | 7 hane |
+| GSM | Mavi Mobil, Yıldız GSM, Turuncu Telekom | 5 ile başlayan 10 hane |
+| Eğitim | Asi Vadisi Ü., Kızılırmak Teknik Ü., Ege Kıyı Ü., Marmara Bilim Ü. | 8 haneli öğrenci no |
+
+Sonucu abone numarasının **son hanesi** belirler:
+
+| Son hane | Örnek (elektrik / GSM / öğrenci) | Sonuç |
+|---|---|---|
+| 1 | `1000001` / `5321000001` / `20231001` | 1 güncel fatura |
+| 2 | `1000002` / `5321000002` / `20231002` | 2 gecikmiş + 1 güncel fatura |
+| 3 | `1000003` / `5321000003` / `20231003` | Borç bulunamadı |
+| Diğer | `9999999` / `5329999999` / `20239999` | "Böyle bir abone kaydı bulunmuyor." (üniversitede: "Bu üniversitede aktif öğrenci kaydı bulunamadı.") |
+
+Fatura dönemi bir önceki aydır, son ödeme tarihi dönemden sonraki ayın 26'sıdır. Tutar ve abone adı kurum + abone no + dönemden hesaplanır; her sorguda aynı çıkar. Ödenen faturalar kalıcıdır; demoyu baştan göstermek için başka bir abone no (ör. `1000012`) kullanılabilir.
 
 Hata yanıtları RFC 7807 `ProblemDetails` biçimindedir:
 
@@ -291,10 +333,11 @@ Docker çalışıyor olmalıdır. Testler kendi geçici PostgreSQL konteynerleri
 | `Unit/TransactionRulesTests` | Tutar ve abone no doğrulama, isim maskeleme, referans no formatı |
 | `Integration/WalletServiceTests` | Yatırma, çekme, yetersiz bakiye, geçmiş filtreleme ve sayfalama, dekont gizliliği |
 | `Integration/TransferServiceTests` | E-posta/kullanıcı adıyla transfer, kendine transfer, yetersiz bakiye, para birimi uyuşmazlığı, son alıcılar |
-| `Integration/PaymentServiceTests` | Fatura ödeme, kayıtlı ödemeler, kullanım sırası, başkasının kaydına erişim engeli |
+| `Integration/PaymentServiceTests` | Şehir/kurum listeleri, fatura sorgulama (maskeli ad, gecikmiş fatura, borç yok, kayıt yok), en eskiden başlayarak ödeme, aynı faturanın iki kez ve aynı anda ödenememesi, yetersiz bakiye, kayıtlı ödemeler |
+| `Unit/DemoBillProviderTests` | Abone no biçimleri, son haneye göre senaryolar, dönem ve son ödeme tarihi (yıl geçişi dahil), tutarların her sorguda aynı çıkması |
 | `Integration/ConcurrencyTests` | Aynı anda iki çekimde bakiyenin bozulmaması, paralel yatırmalarda kayıp güncelleme olmaması, karşılıklı transferlerde toplam paranın korunması |
 | `Integration/DatabaseConstraintTests` | Negatif bakiye, sıfır tutar, alıcısız transfer, kurumsuz ödeme ve tekrarlı e-postanın veritabanınca reddedilmesi |
-| `Integration/ControllerTests` | 13 uç noktanın tamamı: kimliksiz istekte 401, başarılı akışlar, hata kodları (400/404/422) |
+| `Integration/ControllerTests` | Uç noktaların tamamı: kimliksiz istekte 401, başarılı akışlar, hata kodları (400/404/422) |
 | `Unit/ServiceResultExtensionsTests` | Her servis hata kodunun doğru HTTP durum koduna çevrilmesi |
 | `Unit/GlobalExceptionHandlerTests` | Beklenmeyen hatada 500 dönülmesi ve SQL/hata detayının istemciye sızmaması |
 | `Unit/RequestDtoTests` | Zorunlu sayısal alan eksik gönderildiğinde isteğin reddedilmesi (under-posting) |

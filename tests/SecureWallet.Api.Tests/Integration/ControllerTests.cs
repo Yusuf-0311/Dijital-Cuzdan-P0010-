@@ -49,8 +49,8 @@ public class ControllerTests
         Assert.IsType<UnauthorizedResult>(await payment.GetSaved(ct));
         Assert.IsType<UnauthorizedResult>(await payment.CreateSaved(new CreateSavedPaymentRequest(1, "12345", "x"), ct));
         Assert.IsType<UnauthorizedResult>(await payment.DeleteSaved(1, ct));
-        Assert.IsType<UnauthorizedResult>(await payment.Pay(new PayBillRequest(1, "12345", 1m, null), ct));
-        Assert.IsType<UnauthorizedResult>(await payment.PaySaved(1, new PaySavedRequest(1m, null), ct));
+        Assert.IsType<UnauthorizedResult>(await payment.Inquire(new BillInquiryRequest(1, "1000001"), ct));
+        Assert.IsType<UnauthorizedResult>(await payment.PayBills(new PayBillsRequest(1, "1000001", new[] { 202601 }), ct));
     }
 
     [Fact]
@@ -116,29 +116,45 @@ public class ControllerTests
     [Fact]
     public async Task PaymentEndpoints_FullFlow()
     {
-        var user = await TestData.CreateUserWithWalletAsync(_fx, balance: 500m);
+        var user = await TestData.CreateUserWithWalletAsync(_fx, balance: 10_000m);
         await using var db = _fx.CreateDbContext();
         var controller = Payment(db, user.UserId);
         var ct = CancellationToken.None;
 
-        var billers = ControllerTestHelper.OkValue<IReadOnlyList<BillerDto>>(await controller.GetBillers(null, ct));
-        var billerId = billers[0].Id;
+        // Tür → şehir → kurum
+        var categories = ControllerTestHelper.OkValue<IReadOnlyList<BillCategoryDto>>(controller.GetCategories());
+        Assert.Contains(categories, c => c.Code == "Water" && c.RequiresCity);
 
-        var saved = ControllerTestHelper.OkValue<SavedPaymentDto>(
-            await controller.CreateSaved(new CreateSavedPaymentRequest(billerId, "123456", "Ev"), ct));
+        var cities = ControllerTestHelper.OkValue<IReadOnlyList<string>>(await controller.GetCities("Water", ct));
+        Assert.Contains("Hatay", cities);
 
-        var list = ControllerTestHelper.OkValue<IReadOnlyList<SavedPaymentDto>>(await controller.GetSaved(ct));
-        Assert.Single(list);
+        var billers = ControllerTestHelper.OkValue<IReadOnlyList<BillerDto>>(await controller.GetBillers("Water", "Hatay", ct));
+        var billerId = Assert.Single(billers).Id;
 
-        var paid = ControllerTestHelper.OkValue<TransactionDto>(
-            await controller.PaySaved(saved.Id, new PaySavedRequest(100m, null), ct));
-        Assert.Equal(400m, paid.BalanceAfter);
+        // Sorgula → en eski faturayı öde → kalanlar
+        var subscriberNo = TestData.DemoSubscriberNo('2');
+        var inquiry = ControllerTestHelper.OkValue<BillInquiryDto>(
+            await controller.Inquire(new BillInquiryRequest(billerId, subscriberNo), ct));
+        Assert.Equal(3, inquiry.Bills.Count);
 
-        var direct = ControllerTestHelper.OkValue<TransactionDto>(
-            await controller.Pay(new PayBillRequest(billerId, "999999", 50m, null), ct));
-        Assert.Equal(350m, direct.BalanceAfter);
+        var paid = ControllerTestHelper.OkValue<TransactionDto>(await controller.PayBills(
+            new PayBillsRequest(billerId, subscriberNo, new[] { inquiry.Bills[0].Id }, SaveForLater: true, Nickname: "Ev suyu"), ct));
+        Assert.Equal(10_000m - inquiry.Bills[0].Amount, paid.BalanceAfter);
 
-        Assert.IsType<NoContentResult>(await controller.DeleteSaved(saved.Id, ct));
-        ControllerTestHelper.Problem(await controller.DeleteSaved(saved.Id, ct), 404);
+        // Hata kodları: atlayarak ödeme 400, aynı fatura 409, kayıt yok 404
+        ControllerTestHelper.Problem(await controller.PayBills(
+            new PayBillsRequest(billerId, subscriberNo, new[] { inquiry.Bills[2].Id }), ct), 400);
+        ControllerTestHelper.Problem(await controller.PayBills(
+            new PayBillsRequest(billerId, subscriberNo, new[] { inquiry.Bills[0].Id }), ct), 409);
+        ControllerTestHelper.Problem(await controller.Inquire(new BillInquiryRequest(billerId, "9999999"), ct), 404);
+
+        // Kayıtlı ödeme: ödemeyle eklendi, silinebilir
+        var saved = Assert.Single(ControllerTestHelper.OkValue<IReadOnlyList<SavedPaymentDto>>(await controller.GetSaved(ct)));
+        Assert.Equal("Ev suyu", saved.Nickname);
+
+        var other = ControllerTestHelper.OkValue<SavedPaymentDto>(
+            await controller.CreateSaved(new CreateSavedPaymentRequest(1, "1000001", "Ev elektriği"), ct));
+        Assert.IsType<NoContentResult>(await controller.DeleteSaved(other.Id, ct));
+        ControllerTestHelper.Problem(await controller.DeleteSaved(other.Id, ct), 404);
     }
 }

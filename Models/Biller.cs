@@ -15,7 +15,17 @@ public class Biller
 {
     public int Id { get; set; }
     public string Name { get; set; } = string.Empty;
+
+    /// <summary>Kısa ad, örn. "AVSU". Arayüzde listede ve dekontta kullanılır.</summary>
+    public string ShortName { get; set; } = string.Empty;
+
     public BillerCategory Category { get; set; }
+
+    /// <summary>
+    /// Elektrik, su ve doğalgaz kurumları şehre bağlıdır; internet, GSM ve
+    /// üniversitelerde boş kalır.
+    /// </summary>
+    public string? City { get; set; }
 
     /// <summary>Arayüzde gösterilecek alan adı, örn. "Abone No", "Telefon No", "Öğrenci No".</summary>
     public string SubscriberNoLabel { get; set; } = "Abone No";
