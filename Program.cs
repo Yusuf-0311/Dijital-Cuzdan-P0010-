@@ -52,7 +52,12 @@ app.UseHttpsRedirection();
 // Aynı adres olduğu için tarayıcı CORS kontrolüne takılmaz; ayrı bir sunucu veya Docker servisi de gerekmez.
 // Bu dosyalar herkese açıktır (gizli bilgi içermez); veriye erişim yine API'deki JWT kontrolünden geçer.
 app.UseDefaultFiles(); // "/" isteğini wwwroot/index.html'e yönlendirir
-app.UseStaticFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+    // Tarayıcı dosyayı önbellekte tutar ama her açılışta sunucuya "değişti mi?" diye sorar (ETag).
+    // Böylece yeni sürüm yayınlandıktan sonra eski app.js ile çalışmaya devam edilmez.
+    OnPrepareResponse = context => context.Context.Response.Headers.CacheControl = "no-cache"
+});
 
 app.UseCors(CorsPolicies.WebClient); // web sitesinin API'yi çağırabilmesi için; kimlik doğrulamadan ÖNCE
 app.UseAuthentication();             // token'ı okuyup kullanıcıyı tanır
