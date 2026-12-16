@@ -129,19 +129,32 @@
       </div>
     </section>
 
-    <!-- FATURALAR -->
+    <!-- FATURALAR: tür → (şehir) → kurum → abone no → sorgu → faturaları seç → öde -->
     <section data-view="payments" hidden>
-      <h1>Fatura öde</h1>
+      <h1>Fatura öde <span class="badge">Demo verisi</span></h1>
       <div class="grid two">
-        <form id="pay-form" class="card">
-          <label>Kurum <select name="billerId" id="biller-select" required></select></label>
-          <label><span id="subscriber-label">Abone No</span> <input name="subscriberNo" required maxlength="30"></label>
-          <label>Tutar (TRY) <input name="amount" type="number" step="0.01" min="0.01" required></label>
-          <label>Açıklama <input name="description" maxlength="250"></label>
-          <label class="check"><input name="saveForLater" type="checkbox" id="save-for-later"> Bu ödemeyi kaydet</label>
-          <label id="nickname-field" hidden>Kayıt adı <input name="nickname" maxlength="50" placeholder="Ör. Ev elektriği"></label>
-          <button type="submit">Öde</button>
-        </form>
+        <div class="card">
+          <form id="inquiry-form">
+            <label>Fatura türü <select name="category" id="category-select" required></select></label>
+            <label id="city-field" hidden>Şehir <select name="city" id="city-select"></select></label>
+            <label>Kurum <select name="billerId" id="biller-select" required></select></label>
+            <label><span id="subscriber-label">Abone No</span> <input name="subscriberNo" id="subscriber-input" required maxlength="30" autocomplete="off"></label>
+            <button type="submit">Sorgula</button>
+          </form>
+
+          <div id="inquiry-result" class="inquiry" hidden>
+            <p id="inquiry-holder" class="info"></p>
+            <p id="inquiry-empty" class="muted" hidden>Borç bulunamadı.</p>
+            <form id="pay-bills-form">
+              <ul id="bill-list" class="list"></ul>
+              <p class="small muted">Faturalar en eskisinden başlayarak ödenir: ilk fatura her zaman seçilidir, seçim sondan geriye doğru kaldırılabilir.</p>
+              <p>Seçilen toplam: <strong id="bills-total"></strong></p>
+              <label class="check"><input name="saveForLater" type="checkbox" id="save-for-later"> Bu aboneliği kaydet</label>
+              <label id="nickname-field" hidden>Kayıt adı <input name="nickname" maxlength="50" placeholder="Ör. Ev suyu"></label>
+              <button type="submit">Seçilenleri öde</button>
+            </form>
+          </div>
+        </div>
         <div class="card">
           <h2>Kayıtlı ödemeler</h2>
           <ul id="saved-payments" class="list"></ul>
