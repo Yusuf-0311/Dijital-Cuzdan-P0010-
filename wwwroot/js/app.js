@@ -571,6 +571,21 @@ async function route() {
   }
 }
 
+// Demo için algoritmaya uyan rastgele bir TC kimlik no üretir (gerçek bir kişiye ait değildir).
+// Sunucudaki kontrolün (PersonalDataRules.NationalId) aynısı: ilk hane 0 olamaz;
+// 10. hane = ((1,3,5,7,9. hanelerin toplamı) × 7 − (2,4,6,8. hanelerin toplamı)) mod 10;
+// 11. hane = ilk 10 hanenin toplamı mod 10.
+function generateDemoNationalId() {
+  const random = max => crypto.getRandomValues(new Uint32Array(1))[0] % max;
+  const d = [1 + random(9)];
+  for (let i = 1; i < 9; i++) d.push(random(10));
+  const oddSum = d[0] + d[2] + d[4] + d[6] + d[8];
+  const evenSum = d[1] + d[3] + d[5] + d[7];
+  d.push(((oddSum * 7 - evenSum) % 10 + 10) % 10);
+  d.push(d.reduce((sum, digit) => sum + digit, 0) % 10);
+  return d.join("");
+}
+
 // ---------------------------------------------------------------- Olay bağlantıları
 
 function bindEvents() {
@@ -597,6 +612,9 @@ function bindEvents() {
   });
 
   $("#logout-btn").addEventListener("click", logout);
+  $("#demo-national-id").addEventListener("click", () => {
+    $("#register-form").elements.nationalId.value = generateDemoNationalId();
+  });
 
   $("#copy-wallet-no").addEventListener("click", async () => {
     try {
