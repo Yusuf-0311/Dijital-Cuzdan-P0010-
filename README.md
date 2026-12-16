@@ -32,11 +32,11 @@ Bu proje **Yapay Zeka ile Yazılım Geliştirme** dersi kapsamında geliştirilm
 
 | Alan | Özellik |
 |---|---|
-| Hesap | Kayıt, giriş, JWT ile kimlik doğrulama, şifrelerin hash'lenerek saklanması, şifre değiştirme, art arda 5 hatalı girişte geçici hesap kilidi |
+| Hesap | Ad, soyad, TC kimlik no (algoritmayla doğrulanır), doğum tarihi (18 yaş), cep telefonu ve e-posta ile kayıt; TC kimlik no veya e-posta ile giriş; JWT ile kimlik doğrulama, şifrelerin hash'lenerek saklanması, şifre değiştirme, art arda 5 hatalı girişte geçici hesap kilidi |
 | Oturum | Refresh token ile şifre sormadan oturum yenileme (her yenilemede yeni token), çalınan token'ın tespiti, çıkış |
 | Cüzdan | Kayıtta otomatik cüzdan oluşturma, bakiye görüntüleme |
 | Para hareketleri | Para yatırma, para çekme |
-| Transfer | E-posta, kullanıcı adı veya cüzdan Id'si ile transfer; göndermeden önce maskeli alıcı onayı; son alıcılar listesi |
+| Transfer | Cep telefonu, e-posta veya cüzdan numarası ile transfer; göndermeden önce maskeli alıcı onayı (`Yu*** Bı***`); son alıcılar listesi |
 | Ödemeler | Kurum listesi (elektrik, su, doğalgaz, internet, mobil, harç), fatura ödeme, sık kullanılan ödemeleri kaydetme ve tek tıkla ödeme |
 | Geçmiş | Sayfalı işlem geçmişi; tip ve tarih aralığına göre filtreleme; karşı taraf ve işlem sonrası bakiye bilgisi |
 | Dekont | Referans numarasıyla işlem detayı (yalnızca işlemin tarafları görebilir) |
@@ -99,7 +99,7 @@ sequenceDiagram
     participant D as PostgreSQL
     C->>T: POST /api/transfers {recipient, amount}
     T->>S: TransferAsync(userId(JWT), request)
-    S->>S: Tutar doğrula, alıcıyı e-posta/kullanıcı adıyla bul
+    S->>S: Tutar doğrula, alıcıyı telefon/e-posta/cüzdan no ile bul
     S->>D: Gönderen + alıcı cüzdanı oku (xmin sürümüyle)
     S->>S: Bakiye, para birimi, kendine transfer kontrolü
     S->>D: TEK transaction: 2 bakiye güncelle + işlem kaydı + audit
@@ -193,7 +193,7 @@ Gereksinim: Docker. .NET SDK gerekmez.
 ```bash
 git clone https://github.com/Yusuf-0311/Dijital-Cuzdan-P0010-.git
 cd Dijital-Cuzdan-P0010-
-cp .env.example .env            # POSTGRES_PASSWORD ve JWT_KEY'i değiştir (JWT_KEY en az 32 karakter)
+cp .env.example .env            # POSTGRES_PASSWORD, JWT_KEY ve NATIONAL_ID_KEY'i değiştir (anahtarlar en az 32 karakter)
 docker compose up -d --build
 ```
 
@@ -208,13 +208,14 @@ git clone https://github.com/Yusuf-0311/Dijital-Cuzdan-P0010-.git
 cd Dijital-Cuzdan-P0010-
 
 # 1) Veritabanı şifresini belirle (bu dosya git'e girmez)
-cp .env.example .env            # POSTGRES_PASSWORD ve JWT_KEY'i düzenle
+cp .env.example .env            # POSTGRES_PASSWORD, JWT_KEY ve NATIONAL_ID_KEY'i düzenle
 docker compose up -d db
 
 # 2) Bağlantı dizesini user-secrets'a yaz (<SIFRE> = .env'deki şifre)
 dotnet user-secrets set "ConnectionStrings:DefaultConnection" \
   "Host=localhost;Port=5432;Database=SecureWalletDB;Username=wallet_admin;Password=<SIFRE>"
 dotnet user-secrets set "Jwt:Key" "<en az 32 karakterlik rastgele anahtar>"
+dotnet user-secrets set "Security:NationalIdKey" "<en az 32 karakterlik, Jwt:Key'den farklı rastgele anahtar>"
 
 # 3) Tabloları oluştur ve çalıştır
 dotnet tool install --global dotnet-ef --version 8.*   # bir kez
@@ -232,8 +233,8 @@ Tüm cüzdan uç noktaları `Authorization: Bearer <token>` ister. Para hareketi
 
 | Metot | Yol | Açıklama |
 |---|---|---|
-| POST | `/api/auth/register` | Kayıt (cüzdan otomatik oluşur) |
-| POST | `/api/auth/login` | Giriş: `accessToken` (JWT, 15 dk) ve `refreshToken` (7 gün) döner. Hatalı bilgide 401, kilitli hesapta 423 |
+| POST | `/api/auth/register` | Kayıt (cüzdan otomatik oluşur) `{ "firstName": "Ali", "lastName": "Yılmaz", "nationalId": "10000000146", "birthDate": "1999-03-14", "phone": "0532 123 45 67", "email": "ali@ornek.com", "password": "..." }`. Geçersiz TC, 18 yaş altı veya hatalı telefonda 400; aynı TC/telefon/e-postada 409 |
+| POST | `/api/auth/login` | `{ "identifier": "<TC kimlik no veya e-posta>", "password": "..." }` (11 haneli sayıysa TC, değilse e-posta). `accessToken` (JWT, 15 dk) ve `refreshToken` (7 gün) döner. Hatalı bilgide 401, kilitli hesapta 423 |
 | POST | `/api/auth/refresh` | `{ "refreshToken": "..." }` ile yeni access token ve **yeni** refresh token alınır; eskisi geçersiz olur. Token gerekmez |
 | POST | `/api/auth/logout` | Kullanıcının bütün refresh token'larını iptal eder (204) |
 | POST | `/api/auth/change-password` | Şifre değiştirir (204); bütün oturumlar kapatılır. Mevcut şifre yanlışsa 400 |
@@ -244,8 +245,8 @@ Tüm cüzdan uç noktaları `Authorization: Bearer <token>` ister. Para hareketi
 | GET | `/api/wallet/transactions` | Geçmiş. `?type=Payment&from=2026-11-01&to=2026-11-30&page=1&pageSize=20` |
 | GET | `/api/wallet/transactions/{referenceNo}` | Dekont |
 | GET | `/api/wallet/transactions/{referenceNo}/pdf` | Dekontu PDF olarak indir (karşı taraf ve abone no maskeli, bakiye yazılmaz) |
-| GET | `/api/transfers/recipient?query=` | Alıcıyı doğrula (maskeli ad); kullanıcı adı, e-posta veya cüzdan numarası |
-| POST | `/api/transfers` | Transfer `{ "recipient": "ali@ornek.com", "amount": 50 }`; alıcı cüzdan numarası da olabilir (`"SW 0000 0422"`) |
+| GET | `/api/transfers/recipient?query=` | Alıcıyı doğrula (maskeli ad); cep telefonu, e-posta veya cüzdan numarası |
+| POST | `/api/transfers` | Transfer `{ "recipient": "ali@ornek.com", "amount": 50 }`; alıcı cep telefonu (`"0532 123 45 67"`) veya cüzdan numarası (`"SW 0000 0422"`) da olabilir |
 | GET | `/api/transfers/recent-recipients` | Son alıcılar |
 | GET | `/api/payments/billers` | Kurumlar. `?category=Electricity` |
 | POST | `/api/payments/pay` | Fatura öde `{ "billerId": 1, "subscriberNo": "1234567", "amount": 245.5, "saveForLater": true, "nickname": "Ev elektriği" }` |
@@ -290,7 +291,7 @@ Docker çalışıyor olmalıdır. Testler kendi geçici PostgreSQL konteynerleri
 |---|---|
 | `Unit/TransactionRulesTests` | Tutar ve abone no doğrulama, isim maskeleme, referans no formatı |
 | `Integration/WalletServiceTests` | Yatırma, çekme, yetersiz bakiye, geçmiş filtreleme ve sayfalama, dekont gizliliği |
-| `Integration/TransferServiceTests` | E-posta/kullanıcı adıyla transfer, kendine transfer, yetersiz bakiye, para birimi uyuşmazlığı, son alıcılar |
+| `Integration/TransferServiceTests` | E-posta/telefonla transfer, kendine transfer, yetersiz bakiye, para birimi uyuşmazlığı, son alıcılar |
 | `Integration/PaymentServiceTests` | Fatura ödeme, kayıtlı ödemeler, kullanım sırası, başkasının kaydına erişim engeli |
 | `Integration/ConcurrencyTests` | Aynı anda iki çekimde bakiyenin bozulmaması, paralel yatırmalarda kayıp güncelleme olmaması, karşılıklı transferlerde toplam paranın korunması |
 | `Integration/DatabaseConstraintTests` | Negatif bakiye, sıfır tutar, alıcısız transfer, kurumsuz ödeme ve tekrarlı e-postanın veritabanınca reddedilmesi |
@@ -316,6 +317,7 @@ Neden InMemory veritabanı değil? CHECK kısıtları, unique index'ler, `xmin` 
 Uygulanan güvenlik önlemleri:
 
 - **Gizli bilgiler repoda yok.** Veritabanı şifresi `.env` ve `dotnet user-secrets` ile tutulur. `.env`, `bin/`, `obj/` `.gitignore`'da.
+- **TC kimlik no düz metin saklanmaz (KVKK).** Aramak için HMAC-SHA256 özeti, ekranda göstermek için sadece son 2 hanesi tutulur. Sadece SHA-256 yetmezdi: 11 haneli bir sayının bütün olasılıkları denenip özet çözülebilir; HMAC'in gizli anahtarı (`Security:NationalIdKey`) veritabanında değil, user-secrets / `.env`'dedir. TC'nin tamamı loglara ve denetim kaydına yazılmaz (`*********34`). Kayıtta TC algoritmayla doğrulanır; "bu bilgilerle hesap var" mesajı hangi bilginin (TC, telefon, e-posta) kayıtlı olduğunu söylemez.
 - **Şifreler hash'lenerek saklanır**, düz metin tutulmaz (PBKDF2 + tuz). Kayıtlı olmayan e-postayla girişte de sahte bir doğrulama yapılır: cevap süresinden hangi e-postaların kayıtlı olduğu anlaşılamaz.
 - **Hesap kilidi.** Art arda 5 hatalı girişte hesap 15 dakika kilitlenir (423). Sayaç tek bir SQL `UPDATE` ile artırılır; paralel isteklerle sınır aşılamaz.
 - **Refresh token güvenliği.** Veritabanında token'ın kendisi değil SHA-256 özeti saklanır. Her yenilemede eski token iptal edilir (rotation); iptal edilmiş bir token tekrar gelirse token çalınmış sayılır ve kullanıcının bütün oturumları kapatılır. Çıkışta ve şifre değişikliğinde de bütün oturumlar kapatılır.
@@ -330,7 +332,7 @@ Uygulanan güvenlik önlemleri:
 - **Web arayüzü.** Access token sadece bellekte, refresh token sekmeye özel `sessionStorage`'da tutulur. API'den gelen metin sayfaya `innerHTML` ile yazılmaz (XSS'e karşı) ve sayfada Content-Security-Policy vardır. Transferde para, kullanıcının doğrulayıp maskeli adını gördüğü cüzdana gider.
 - **Docker.** Uygulama konteynerde root olmayan kullanıcıyla çalışır; gizli bilgiler imaja değil `.env` üzerinden ortam değişkenine girer.
 - **Günlük çıkış limiti.** Para çekme ve giden transferlerin toplamı günde 100.000 TRY'yi aşamaz (`WalletLimits:DailyOutgoingLimit` ayarı). Gün, Türkiye saatiyle 00:00'da sıfırlanır. Hesap ele geçirilse bile cüzdan bir günde boşaltılamaz. Eşzamanlı isteklerde limit, mevcut `xmin` + yeniden deneme mekanizmasıyla korunur.
-- **Alıcı onayında isim maskeleme.** E-posta ile kullanıcı adının tamamı öğrenilemez.
+- **Alıcı onayında isim maskeleme.** Telefon veya e-postayla alıcının tam adı öğrenilemez (`Yu*** Bı***`).
 - **Denetim kaydı.** Her para hareketi IP ile `AuditLogs`'a yazılır.
 
 ## Yapay zeka kullanımı
@@ -340,7 +342,7 @@ Uygulanan güvenlik önlemleri:
 | Araç | Kim | Ne için kullanıldı |
 |---|---|---|
 | Claude (Anthropic) | Yusuf | Mevcut kodun incelenmesi ve eksiklerin tespiti; veritabanı şemasının güçlendirilmesi (FK, CHECK kısıtları, index'ler, eşzamanlılık); servis katmanı ve controller'ların ilk taslağı; test senaryolarının çıkarılması; CI/kalite araçlarının yapılandırılması; README taslağı |
-| Claude (Anthropic) | Kadir | Refresh token tasarımı ve testleri (rotation, çalınma tespiti, atomik iptal); web arayüzü; Docker paketleme; Dependabot PR'larındaki derleme hatasının (CS1705) analizi; README'nin güvenlik, kurulum ve zorluk bölümleri |
+| Claude (Anthropic) | Kadir | Refresh token tasarımı ve testleri (rotation, çalınma tespiti, atomik iptal); web arayüzü; Docker paketleme; TC kimlik no ile kayıt/giriş (TC algoritması, HMAC ile saklama, veri koruyan migration) ve testleri; Dependabot PR'larındaki derleme hatasının (CS1705) analizi; README'nin güvenlik, kurulum ve zorluk bölümleri |
 
 **Nasıl çalıştık**
 
@@ -388,4 +390,4 @@ Uygulanan güvenlik önlemleri:
 | Üye | Sorumluluk |
 |---|---|
 | Yusuf | Veritabanı mimarisi, cüzdan bakiye yönetimi, transfer servisleri, fatura ödemeleri, işlem geçmişi ve dekont, günlük işlem limiti, PDF dekont, cüzdan numarası, sağlık kontrolü ve istek loglama, testler, CI, Dependabot/Sonar yapılandırması; zaman kalırsa: otomatik ödeme talimatı |
-| Kadir | Kimlik doğrulama (`AuthController`, JWT, şifre hash'leme, girdi doğrulama), hesap kilidi ve şifre değiştirme, refresh token, web arayüzü, Docker paketleme, PR incelemeleri |
+| Kadir | Kimlik doğrulama (`AuthController`, JWT, şifre hash'leme, girdi doğrulama), TC kimlik no ile kayıt/giriş, hesap kilidi ve şifre değiştirme, refresh token, web arayüzü, Docker paketleme, PR incelemeleri |
