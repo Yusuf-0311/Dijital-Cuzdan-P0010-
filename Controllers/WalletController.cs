@@ -109,7 +109,7 @@ public class WalletController : ControllerBase
             return this.ToActionResult(receipt);
 
         var tx = receipt.Data!;
-        // Token'daki kullanıcı adı ("unique_name"); yoksa dekontta "Sayın" satırı yazılmaz.
+        // Token'daki ad soyad ("unique_name"); yoksa dekontta "Sayın" satırı yazılmaz.
         var ownerName = User.FindFirst("unique_name")?.Value ?? User.Identity?.Name;
         return File(pdf.Generate(tx, ownerName), "application/pdf", $"dekont-{tx.ReferenceNo}.pdf");
     }

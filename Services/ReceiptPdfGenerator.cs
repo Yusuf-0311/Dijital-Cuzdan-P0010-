@@ -10,7 +10,7 @@ public interface IReceiptPdfGenerator
 {
     /// <summary>İşlem dekontunu PDF dosyası olarak üretir.</summary>
     /// <param name="transaction">Dekontu istenen işlem (isteği yapan kullanıcının bakış açısıyla).</param>
-    /// <param name="ownerName">Dekont sahibinin kullanıcı adı; yoksa "Sayın" satırı yazılmaz.</param>
+    /// <param name="ownerName">Dekont sahibinin adı soyadı; yoksa "Sayın" satırı yazılmaz.</param>
     byte[] Generate(TransactionDto transaction, string? ownerName = null);
 }
 

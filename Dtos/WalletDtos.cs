@@ -68,4 +68,5 @@ public record PagedResult<T>(IReadOnlyList<T> Items, int Page, int PageSize, int
 /// <summary>Transfer öncesi "doğru kişiye mi gönderiyorum?" onayı için. İsim maskelenir.</summary>
 public record RecipientDto(int WalletId, string MaskedName, string Currency, string WalletNumber);
 
-public record RecentRecipientDto(int WalletId, string Username, int TransferCount, DateTime LastTransferAt);
+/// <summary>Son alıcı. Ad maskeli; arayüz tekrar göndermek için cüzdan numarasını alıcı alanına yazar.</summary>
+public record RecentRecipientDto(int WalletId, string MaskedName, string WalletNumber, int TransferCount, DateTime LastTransferAt);

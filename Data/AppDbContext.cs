@@ -19,12 +19,19 @@ public class AppDbContext : DbContext
     {
         modelBuilder.Entity<User>(e =>
         {
-            e.Property(u => u.Username).HasMaxLength(50).IsRequired();
+            e.Property(u => u.FirstName).HasMaxLength(50).IsRequired();
+            e.Property(u => u.LastName).HasMaxLength(50).IsRequired();
+            e.Property(u => u.NationalIdHash).HasMaxLength(64); // HMAC-SHA256 = 64 onaltılık karakter
+            e.Property(u => u.NationalIdLast2).HasMaxLength(2);
+            e.Property(u => u.Phone).HasMaxLength(10);
             e.Property(u => u.Email).HasMaxLength(256).IsRequired();
             e.Property(u => u.PasswordHash).HasMaxLength(512).IsRequired();
 
             e.HasIndex(u => u.Email).IsUnique();
-            e.HasIndex(u => u.Username).IsUnique();
+            // Aynı TC veya telefonla ikinci hesap açılamaz. PostgreSQL unique index'i NULL değerleri
+            // birbirinden farklı sayar; bu yüzden TC'si/telefonu olmayan eski hesaplar çakışmaz.
+            e.HasIndex(u => u.NationalIdHash).IsUnique();
+            e.HasIndex(u => u.Phone).IsUnique();
 
             // Bir kullanıcının bir cüzdanı var. Finansal kayıtlar tutulacağı için
             // kullanıcı silinince cüzdan otomatik silinmez (Restrict).

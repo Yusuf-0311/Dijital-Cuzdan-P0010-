@@ -107,10 +107,10 @@ public class TransferService : ITransferService
     public async Task<ServiceResult<RecipientDto>> FindRecipientAsync(int senderUserId, string query, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(query))
-            return ServiceResult<RecipientDto>.Fail(ErrorCode.Validation, "E-posta veya kullanıcı adı girilmelidir.");
+            return ServiceResult<RecipientDto>.Fail(ErrorCode.Validation, "Telefon, e-posta veya cüzdan numarası girilmelidir.");
 
         var match = await WalletsMatching(query)
-            .Select(w => new { w.Id, w.UserId, w.Currency, w.User!.Username })
+            .Select(w => new { w.Id, w.UserId, w.Currency, w.User!.FirstName, w.User.LastName })
             .FirstOrDefaultAsync(ct);
 
         if (match is null)
@@ -119,7 +119,7 @@ public class TransferService : ITransferService
         if (match.UserId == senderUserId)
             return ServiceResult<RecipientDto>.Fail(ErrorCode.SelfTransfer, "Kendi cüzdanınıza transfer yapamazsınız.");
 
-        return ServiceResult<RecipientDto>.Ok(new RecipientDto(match.Id, NameMasker.Mask(match.Username), match.Currency, WalletNumber.Format(match.Id)));
+        return ServiceResult<RecipientDto>.Ok(new RecipientDto(match.Id, NameMasker.Mask($"{match.FirstName} {match.LastName}"), match.Currency, WalletNumber.Format(match.Id)));
     }
 
     public async Task<ServiceResult<IReadOnlyList<RecentRecipientDto>>> GetRecentRecipientsAsync(int userId, int take = 5, CancellationToken ct = default)
@@ -144,12 +144,13 @@ public class TransferService : ITransferService
         var ids = recent.Select(r => r.WalletId).ToList();
         var names = await _db.Wallets.AsNoTracking()
             .Where(w => ids.Contains(w.Id))
-            .Select(w => new { w.Id, w.User!.Username })
-            .ToDictionaryAsync(w => w.Id, w => w.Username, ct);
+            .Select(w => new { w.Id, w.User!.FirstName, w.User.LastName })
+            .ToDictionaryAsync(w => w.Id, w => $"{w.FirstName} {w.LastName}", ct);
 
         IReadOnlyList<RecentRecipientDto> result = recent
             .Where(r => names.ContainsKey(r.WalletId))
-            .Select(r => new RecentRecipientDto(r.WalletId, names[r.WalletId], r.Count, r.Last))
+            .Select(r => new RecentRecipientDto(
+                r.WalletId, NameMasker.Mask(names[r.WalletId]), WalletNumber.Format(r.WalletId), r.Count, r.Last))
             .ToList();
 
         return ServiceResult<IReadOnlyList<RecentRecipientDto>>.Ok(result);
@@ -161,7 +162,8 @@ public class TransferService : ITransferService
             .FirstOrDefaultAsync(ct);
 
     /// <summary>
-    /// Cüzdan numarası ("SW 0000 0422"), e-posta veya kullanıcı adı (büyük/küçük harf duyarsız) ile cüzdan arar.
+    /// Cüzdan numarası ("SW 0000 0422"), cep telefonu ("0532 123 45 67" gibi her yazım) veya e-posta
+    /// (büyük/küçük harf duyarsız) ile cüzdan arar.
     /// Cüzdan numarasının kontrol hanesi tutmuyorsa numara olarak kabul edilmez; böylece yazım hatası
     /// başka bir cüzdana denk gelmez.
     /// </summary>
@@ -176,10 +178,14 @@ public class TransferService : ITransferService
         if (WalletNumber.TryParse(recipient, out var walletId))
             return _db.Wallets.AsNoTracking().Where(w => w.Id == walletId);
 
+        // Telefon her zaman "5XXXXXXXXX" biçiminde saklandığı için aranan değer de aynı biçime çevrilir.
+        if (PhoneNumber.Normalize(recipient) is { } phone)
+            return _db.Wallets.AsNoTracking().Where(w => w.User!.Phone == phone);
+
         var key = recipient.Trim().ToLowerInvariant();
 #pragma warning disable CA1862 // EF Core sorgusu: StringComparison SQL'e çevrilemez (bkz. remarks)
         return _db.Wallets.AsNoTracking()
-            .Where(w => w.User!.Email.ToLower() == key || w.User!.Username.ToLower() == key);
+            .Where(w => w.User!.Email.ToLower() == key);
 #pragma warning restore CA1862
     }
 }

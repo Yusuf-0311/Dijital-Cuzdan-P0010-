@@ -53,7 +53,8 @@ public class TokenService : ITokenService
                 // "sub" = kullanıcı Id'si. ASP.NET bunu okurken ClaimTypes.NameIdentifier'a çevirir;
                 // Yusuf'un GetUserId() metodu ikisini de okuyor.
                 new Claim(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
-                new Claim(JwtRegisteredClaimNames.UniqueName, user.Username),
+                // Ad soyad: arayüzde ve PDF dekontta "Sayın ..." satırında gösterilir.
+                new Claim(JwtRegisteredClaimNames.UniqueName, user.FullName),
                 new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()) // her biletin benzersiz numarası
                 // E-posta ve şifre bilgisi BİLİNÇLİ OLARAK yok: token'ın içi herkes tarafından okunabilir.
             }),
