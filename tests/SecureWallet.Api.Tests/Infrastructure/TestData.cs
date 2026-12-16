@@ -67,5 +67,22 @@ public static class TestData
     /// <param name="dailyLimit">Günlük çıkış limiti; verilmezse varsayılan (100.000).</param>
     public static TransferService CreateTransferService(AppDbContext db, decimal? dailyLimit = null) =>
         new(db, Audit(db), Limits(dailyLimit));
+
     public static PaymentService CreatePaymentService(AppDbContext db) => new(db, Audit(db));
+
+    /// <summary>
+    /// Demo kuralına uyan, testler arasında çakışmayan abone no üretir (testler aynı veritabanını paylaşır;
+    /// ödenen fatura bir sonraki testi etkilemesin).
+    /// Son hane: '1' tek güncel fatura, '2' iki gecikmiş + bir güncel, '3' borç yok, '9' kayıt yok.
+    /// </summary>
+    /// <param name="lastDigit">Senaryoyu belirleyen son hane.</param>
+    /// <param name="length">7 (elektrik/su/doğalgaz/internet), 10 (GSM), 8 (öğrenci no).</param>
+    /// <param name="firstDigit">GSM için '5'.</param>
+    public static string DemoSubscriberNo(char lastDigit, int length = 7, char firstDigit = '1')
+    {
+        var middle = new char[length - 2];
+        for (var i = 0; i < middle.Length; i++)
+            middle[i] = (char)('0' + Random.Shared.Next(10));
+        return firstDigit + new string(middle) + lastDigit;
+    }
 }

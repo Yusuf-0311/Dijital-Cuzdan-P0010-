@@ -311,45 +311,183 @@ async function submitTransfer(values, form) {
   await loadTransfer();
 }
 
-let billers = [];
+// ---------------------------------------------------------------- Faturalar
+// Akış: tür → (elektrik/su/doğalgazda) şehir → kurum → abone no → sorgu → faturaları seç → öde.
+// Tutar hiçbir yerde kullanıcıdan alınmaz: arayüz sadece "şu faturaları öde" der, tutarı sunucu hesaplar.
+
+const billState = { categories: [], billers: [], inquiry: null };
+
+const formatDay = isoDay => isoDay.split("-").reverse().join("."); // "2026-12-26" → "26.12.2026"
 
 async function loadPayments() {
-  if (billers.length === 0) {
-    billers = await api("/api/payments/billers");
-    $("#biller-select").replaceChildren(...billers.map(b => el("option", { value: b.id }, b.name)));
-    updateSubscriberLabel();
+  if (billState.categories.length === 0) {
+    billState.categories = await api("/api/payments/categories");
+    $("#category-select").replaceChildren(...billState.categories.map(c => el("option", { value: c.code }, c.name)));
+    await onCategoryChange();
   }
   await loadSavedPayments();
 }
 
+const selectedCategory = () => billState.categories.find(c => c.code === $("#category-select").value);
+
+async function onCategoryChange() {
+  const category = selectedCategory();
+  clearInquiry();
+  $("#city-field").hidden = !category?.requiresCity;
+  if (category?.requiresCity) {
+    const cities = await api(`/api/payments/cities?category=${encodeURIComponent(category.code)}`);
+    $("#city-select").replaceChildren(...cities.map(city => el("option", { value: city }, city)));
+  }
+  await loadBillers();
+}
+
+async function loadBillers() {
+  const category = selectedCategory();
+  if (!category) return;
+  const params = new URLSearchParams({ category: category.code });
+  if (category.requiresCity) params.set("city", $("#city-select").value);
+
+  billState.billers = await api(`/api/payments/billers?${params}`);
+  $("#biller-select").replaceChildren(...billState.billers.map(b => el("option", { value: b.id }, `${b.name} (${b.shortName})`)));
+  updateSubscriberLabel();
+  clearInquiry();
+}
+
 function updateSubscriberLabel() {
-  const biller = billers.find(b => String(b.id) === $("#biller-select").value);
+  const biller = billState.billers.find(b => String(b.id) === $("#biller-select").value);
   $("#subscriber-label").textContent = biller?.subscriberNoLabel ?? "Abone No";
+}
+
+function clearInquiry() {
+  billState.inquiry = null;
+  $("#inquiry-result").hidden = true;
+}
+
+async function inquire(billerId, subscriberNo) {
+  clearInquiry();
+  // Abone no URL'ye değil gövdeye konur: istek günlüğüne kişisel veri düşmesin.
+  billState.inquiry = await api("/api/payments/inquiry", { method: "POST", body: { billerId, subscriberNo } });
+  renderInquiry();
+}
+
+function renderInquiry() {
+  const inquiry = billState.inquiry;
+  const hasBills = inquiry.bills.length > 0;
+
+  $("#inquiry-holder").textContent = `${inquiry.billerName} · ${inquiry.subscriberNo} · Ad Soyad: ${inquiry.holderName}`;
+  $("#inquiry-empty").hidden = hasBills;
+  $("#pay-bills-form").hidden = !hasBills;
+  $("#bill-list").replaceChildren(...inquiry.bills.map(billItem));
+  updateBillsTotal();
+  $("#inquiry-result").hidden = false;
+}
+
+function billItem(bill, index) {
+  return el("li", { class: bill.isOverdue ? "overdue" : null },
+    // İlk (en eski) fatura her zaman ödenir; kutusu kilitli.
+    el("input", {
+      type: "checkbox", value: bill.id, checked: true, disabled: index === 0,
+      "data-index": index, "aria-label": bill.description, onchange: onBillToggle
+    }),
+    el("span", { class: "grow" },
+      bill.description, el("br"),
+      el("span", { class: "small" }, `Son ödeme: ${formatDay(bill.dueDate)}`),
+      bill.isOverdue ? el("strong", { class: "small" }, " · Gecikmiş") : null),
+    el("strong", { class: "num" }, formatMoney(bill.amount)));
+}
+
+const billCheckboxes = () => [...$("#bill-list").querySelectorAll("input[type=checkbox]")];
+const selectedBillIds = () => billCheckboxes().filter(box => box.checked).map(box => Number(box.value));
+
+// Seçim her zaman en eskiden başlayan kesintisiz bir aralıktır (API de böyle ister):
+// bir fatura seçilirse ondan eskiler de seçilir, seçimi kaldırılırsa ondan yeniler de kaldırılır.
+function onBillToggle(event) {
+  const index = Number(event.target.dataset.index);
+  billCheckboxes().forEach((box, i) => {
+    if (event.target.checked && i < index) box.checked = true;
+    if (!event.target.checked && i > index) box.checked = false;
+  });
+  updateBillsTotal();
+}
+
+function selectedTotal() {
+  const ids = new Set(selectedBillIds());
+  return billState.inquiry.bills.filter(b => ids.has(b.id)).reduce((sum, b) => sum + b.amount, 0);
+}
+
+function updateBillsTotal() {
+  $("#bills-total").textContent = formatMoney(selectedTotal());
+}
+
+async function submitBills(values, form) {
+  const inquiry = billState.inquiry;
+  if (!inquiry) return;
+
+  const billIds = selectedBillIds();
+  const saveForLater = values.saveForLater === "on";
+  if (saveForLater && !values.nickname?.trim()) {
+    toast("Kaydetmek için bir kayıt adı girin.", "error");
+    return;
+  }
+  if (!confirm(`${inquiry.billerName}: ${billIds.length} fatura, toplam ${formatMoney(selectedTotal())} ödensin mi?`)) return;
+
+  try {
+    const tx = await api("/api/payments/pay-bills", {
+      method: "POST",
+      body: {
+        billerId: inquiry.billerId,
+        subscriberNo: inquiry.subscriberNo,
+        billIds,
+        saveForLater,
+        nickname: saveForLater ? values.nickname.trim() : null
+      }
+    });
+    toast(`Ödeme tamamlandı. Yeni bakiye: ${formatMoney(tx.balanceAfter, tx.currency)} (Ref: ${tx.referenceNo})`, "success");
+    form.reset();
+    $("#nickname-field").hidden = true;
+    await loadSavedPayments();
+    await inquire(inquiry.billerId, inquiry.subscriberNo); // kalan borçları göster
+  } catch (error) {
+    // 409: faturalardan biri bu arada (başka bir sekmede/istekte) ödenmiş. Liste yenilenir.
+    if (error.status !== 409) throw error;
+    toast("Faturalardan biri bu arada ödenmiş. Faturaları yeniden sorgulayın; liste yenilendi.", "error");
+    await inquire(inquiry.billerId, inquiry.subscriberNo);
+  }
+}
+
+// Formu kayıtlı ödemenin türü → şehri → kurumuna getirir. Şehir kayıtta tutulmadığı için
+// kurumun şehri, o türdeki bütün kurumların listesinden bulunur.
+async function fillInquiryForm(item) {
+  $("#category-select").value = item.category;
+  await onCategoryChange();
+
+  if (selectedCategory()?.requiresCity) {
+    const all = await api(`/api/payments/billers?category=${encodeURIComponent(item.category)}`);
+    const city = all.find(b => b.id === item.billerId)?.city;
+    if (city) {
+      $("#city-select").value = city;
+      await loadBillers();
+    }
+  }
+
+  $("#biller-select").value = String(item.billerId);
+  updateSubscriberLabel();
+  $("#subscriber-input").value = item.subscriberNo;
 }
 
 async function loadSavedPayments() {
   const saved = await api("/api/payments/saved");
   $("#saved-payments").replaceChildren(...(saved.length > 0
     ? saved.map(savedPaymentItem)
-    : [el("li", { class: "muted" }, "Kayıtlı ödemeniz yok. Ödeme yaparken \"Bu ödemeyi kaydet\"i işaretleyin.")]));
+    : [el("li", { class: "muted" }, "Kayıtlı ödemeniz yok. Ödeme yaparken \"Bu aboneliği kaydet\"i işaretleyin.")]));
 }
 
 function savedPaymentItem(item) {
-  const amountInput = el("input", { type: "number", step: "0.01", min: "0.01", placeholder: "Tutar", "aria-label": "Tutar" });
-
-  const pay = async button => {
-    const amount = parseAmount(amountInput.value);
-    if (!(amount > 0)) return toast("Önce tutar girin.", "error");
-    button.disabled = true;
-    try {
-      const tx = await api(`/api/payments/saved/${item.id}/pay`, { method: "POST", body: { amount, description: null } });
-      toast(`${item.nickname} ödendi. Yeni bakiye: ${formatMoney(tx.balanceAfter, tx.currency)}`, "success");
-      await loadSavedPayments();
-    } catch (error) {
-      if (!error.sessionEnded) showError(error);
-    } finally {
-      button.disabled = false;
-    }
+  // Kayıtlı ödemeye tıklanınca form o kuruma göre doldurulur ve doğrudan sorgu yapılır;
+  // tutar her seferinde güncel faturalardan gelir.
+  const query = async () => {
+    await fillInquiryForm(item);
+    await inquire(item.billerId, item.subscriberNo);
   };
 
   const remove = async () => {
@@ -362,33 +500,8 @@ function savedPaymentItem(item) {
     el("span", { class: "grow" },
       el("strong", {}, item.nickname), el("br"),
       el("span", { class: "small muted" }, `${item.billerName} · ${item.subscriberNo}`)),
-    amountInput,
-    el("button", { type: "button", onclick: event => pay(event.currentTarget) }, "Öde"),
+    el("button", { type: "button", onclick: () => query().catch(showError) }, "Sorgula"),
     el("button", { type: "button", class: "danger", onclick: () => remove().catch(showError) }, "Sil"));
-}
-
-async function submitPayment(values, form) {
-  const saveForLater = values.saveForLater === "on";
-  if (saveForLater && !values.nickname?.trim()) {
-    toast("Kaydetmek için bir kayıt adı girin.", "error");
-    return;
-  }
-  const tx = await api("/api/payments/pay", {
-    method: "POST",
-    body: {
-      billerId: Number(values.billerId),
-      subscriberNo: values.subscriberNo.trim(),
-      amount: parseAmount(values.amount),
-      description: values.description || null,
-      saveForLater,
-      nickname: saveForLater ? values.nickname.trim() : null
-    }
-  });
-  toast(`Fatura ödendi. Yeni bakiye: ${formatMoney(tx.balanceAfter, tx.currency)} (Ref: ${tx.referenceNo})`, "success");
-  form.reset();
-  $("#nickname-field").hidden = true;
-  updateSubscriberLabel();
-  await loadSavedPayments();
 }
 
 const historyState = { page: 1, pageSize: 10, filter: {} };
@@ -510,9 +623,13 @@ function bindEvents() {
   $("#transfer-form").elements.recipient.addEventListener("input", resetRecipient); // alıcı değişirse yeniden doğrulanmalı
   handleSubmit($("#transfer-form"), submitTransfer);
 
-  $("#biller-select").addEventListener("change", updateSubscriberLabel);
+  $("#category-select").addEventListener("change", () => { onCategoryChange().catch(showError); });
+  $("#city-select").addEventListener("change", () => { loadBillers().catch(showError); });
+  $("#biller-select").addEventListener("change", () => { updateSubscriberLabel(); clearInquiry(); });
+  $("#subscriber-input").addEventListener("input", clearInquiry); // numara değişince eski sonuç ödenemesin
   $("#save-for-later").addEventListener("change", event => { $("#nickname-field").hidden = !event.target.checked; });
-  handleSubmit($("#pay-form"), submitPayment);
+  handleSubmit($("#inquiry-form"), values => inquire(Number(values.billerId), values.subscriberNo.trim()));
+  handleSubmit($("#pay-bills-form"), submitBills);
 
   handleSubmit($("#history-filter"), async values => {
     historyState.filter = values;

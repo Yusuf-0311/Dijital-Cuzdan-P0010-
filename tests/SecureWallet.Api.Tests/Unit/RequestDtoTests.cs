@@ -14,9 +14,8 @@ public class RequestDtoTests
     [Theory]
     [InlineData(typeof(MoneyRequest), """{ "description": "tutar yok" }""")]
     [InlineData(typeof(TransferRequest), """{ "recipient": "ali@test.local" }""")]
-    [InlineData(typeof(PayBillRequest), """{ "subscriberNo": "123456", "amount": 10 }""")]   // billerId yok
-    [InlineData(typeof(PayBillRequest), """{ "billerId": 1, "subscriberNo": "123456" }""")]  // amount yok
-    [InlineData(typeof(PaySavedRequest), """{ }""")]
+    [InlineData(typeof(BillInquiryRequest), """{ "subscriberNo": "1000001" }""")]                  // billerId yok
+    [InlineData(typeof(PayBillsRequest), """{ "subscriberNo": "1000001", "billIds": [202610] }""")] // billerId yok
     [InlineData(typeof(CreateSavedPaymentRequest), """{ "subscriberNo": "123456", "nickname": "Ev" }""")]
     public void MissingRequiredNumber_IsRejected(Type requestType, string json)
     {
@@ -26,11 +25,18 @@ public class RequestDtoTests
     [Fact]
     public void CompleteRequest_IsAccepted_AndOptionalFieldsDefault()
     {
-        var request = JsonSerializer.Deserialize<PayBillRequest>(
-            """{ "billerId": 1, "subscriberNo": "123456", "amount": 245.50 }""", Web)!;
+        var request = JsonSerializer.Deserialize<PayBillsRequest>(
+            """{ "billerId": 1, "subscriberNo": "1000002", "billIds": [202609, 202610] }""", Web)!;
 
         Assert.Equal(1, request.BillerId);
-        Assert.Equal(245.50m, request.Amount);
+        Assert.Equal(new[] { 202609, 202610 }, request.BillIds);
         Assert.Null(request.SaveForLater);
+    }
+
+    [Fact]
+    public void PayBillsRequest_HasNoAmountField()
+    {
+        // Tutar istemciden alınmaz; faturalardan hesaplanır. Gönderilse bile yok sayılır.
+        Assert.Null(typeof(PayBillsRequest).GetProperty("Amount"));
     }
 }

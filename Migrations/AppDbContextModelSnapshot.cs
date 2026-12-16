@@ -72,6 +72,10 @@ namespace SecureWallet.Api.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<string>("City")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
@@ -79,6 +83,11 @@ namespace SecureWallet.Api.Migrations
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
+
+                    b.Property<string>("ShortName")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
 
                     b.Property<string>("SubscriberNoLabel")
                         .IsRequired()
@@ -90,6 +99,8 @@ namespace SecureWallet.Api.Migrations
                     b.HasIndex("Name")
                         .IsUnique();
 
+                    b.HasIndex("Category", "City");
+
                     b.ToTable("Billers");
 
                     b.HasData(
@@ -97,24 +108,120 @@ namespace SecureWallet.Api.Migrations
                         {
                             Id = 1,
                             Category = "Electricity",
+                            City = "Ankara",
                             IsActive = true,
-                            Name = "Kent Elektrik Dağıtım",
+                            Name = "Ankara Kent Elektrik Dağıtım",
+                            ShortName = "AKEDAŞ",
+                            SubscriberNoLabel = "Tesisat No"
+                        },
+                        new
+                        {
+                            Id = 7,
+                            Category = "Electricity",
+                            City = "İstanbul",
+                            IsActive = true,
+                            Name = "Boğaziçi Kent Elektrik Dağıtım",
+                            ShortName = "BKEDAŞ",
+                            SubscriberNoLabel = "Tesisat No"
+                        },
+                        new
+                        {
+                            Id = 8,
+                            Category = "Electricity",
+                            City = "İzmir",
+                            IsActive = true,
+                            Name = "Ege Körfez Elektrik Dağıtım",
+                            ShortName = "EKEDAŞ",
+                            SubscriberNoLabel = "Tesisat No"
+                        },
+                        new
+                        {
+                            Id = 9,
+                            Category = "Electricity",
+                            City = "Hatay",
+                            IsActive = true,
+                            Name = "Amanos Elektrik Dağıtım",
+                            ShortName = "AMEDAŞ",
                             SubscriberNoLabel = "Tesisat No"
                         },
                         new
                         {
                             Id = 2,
                             Category = "Water",
+                            City = "Ankara",
                             IsActive = true,
-                            Name = "Şehir Su İdaresi",
+                            Name = "Ankara Kent Su İdaresi",
+                            ShortName = "AKSU",
+                            SubscriberNoLabel = "Abone No"
+                        },
+                        new
+                        {
+                            Id = 10,
+                            Category = "Water",
+                            City = "İstanbul",
+                            IsActive = true,
+                            Name = "Marmara Kent Su İdaresi",
+                            ShortName = "MKSU",
+                            SubscriberNoLabel = "Abone No"
+                        },
+                        new
+                        {
+                            Id = 11,
+                            Category = "Water",
+                            City = "İzmir",
+                            IsActive = true,
+                            Name = "Körfez Su ve Kanal İdaresi",
+                            ShortName = "KÖSKİ",
+                            SubscriberNoLabel = "Abone No"
+                        },
+                        new
+                        {
+                            Id = 12,
+                            Category = "Water",
+                            City = "Hatay",
+                            IsActive = true,
+                            Name = "Asi Vadisi Su İdaresi",
+                            ShortName = "AVSU",
                             SubscriberNoLabel = "Abone No"
                         },
                         new
                         {
                             Id = 3,
                             Category = "NaturalGas",
+                            City = "Ankara",
                             IsActive = true,
-                            Name = "Anadolu Doğalgaz",
+                            Name = "Ankara Kent Doğalgaz",
+                            ShortName = "AKGAZ",
+                            SubscriberNoLabel = "Abone No"
+                        },
+                        new
+                        {
+                            Id = 13,
+                            Category = "NaturalGas",
+                            City = "İstanbul",
+                            IsActive = true,
+                            Name = "Marmara Doğalgaz Dağıtım",
+                            ShortName = "MARGAZ",
+                            SubscriberNoLabel = "Abone No"
+                        },
+                        new
+                        {
+                            Id = 14,
+                            Category = "NaturalGas",
+                            City = "İzmir",
+                            IsActive = true,
+                            Name = "Kordon Doğalgaz",
+                            ShortName = "KORGAZ",
+                            SubscriberNoLabel = "Abone No"
+                        },
+                        new
+                        {
+                            Id = 15,
+                            Category = "NaturalGas",
+                            City = "Hatay",
+                            IsActive = true,
+                            Name = "Amanos Doğalgaz",
+                            ShortName = "AMGAZ",
                             SubscriberNoLabel = "Abone No"
                         },
                         new
@@ -123,6 +230,34 @@ namespace SecureWallet.Api.Migrations
                             Category = "Internet",
                             IsActive = true,
                             Name = "HızlıNet İnternet",
+                            ShortName = "HIZLINET",
+                            SubscriberNoLabel = "Hizmet No"
+                        },
+                        new
+                        {
+                            Id = 16,
+                            Category = "Internet",
+                            IsActive = true,
+                            Name = "FiberYol İnternet",
+                            ShortName = "FIBERYOL",
+                            SubscriberNoLabel = "Hizmet No"
+                        },
+                        new
+                        {
+                            Id = 17,
+                            Category = "Internet",
+                            IsActive = true,
+                            Name = "Anadolu Net",
+                            ShortName = "ANADOLUNET",
+                            SubscriberNoLabel = "Hizmet No"
+                        },
+                        new
+                        {
+                            Id = 18,
+                            Category = "Internet",
+                            IsActive = true,
+                            Name = "Kuzey Telekom İnternet",
+                            ShortName = "KUZEYTEL",
                             SubscriberNoLabel = "Hizmet No"
                         },
                         new
@@ -131,6 +266,25 @@ namespace SecureWallet.Api.Migrations
                             Category = "MobilePhone",
                             IsActive = true,
                             Name = "Mavi Mobil",
+                            ShortName = "MAVİ",
+                            SubscriberNoLabel = "Telefon No"
+                        },
+                        new
+                        {
+                            Id = 19,
+                            Category = "MobilePhone",
+                            IsActive = true,
+                            Name = "Yıldız GSM",
+                            ShortName = "YILDIZ",
+                            SubscriberNoLabel = "Telefon No"
+                        },
+                        new
+                        {
+                            Id = 20,
+                            Category = "MobilePhone",
+                            IsActive = true,
+                            Name = "Turuncu Telekom",
+                            ShortName = "TURUNCU",
                             SubscriberNoLabel = "Telefon No"
                         },
                         new
@@ -138,8 +292,80 @@ namespace SecureWallet.Api.Migrations
                             Id = 6,
                             Category = "Education",
                             IsActive = true,
-                            Name = "Üniversite Harç Ödemeleri",
+                            Name = "Asi Vadisi Üniversitesi",
+                            ShortName = "AVÜ",
                             SubscriberNoLabel = "Öğrenci No"
+                        },
+                        new
+                        {
+                            Id = 21,
+                            Category = "Education",
+                            IsActive = true,
+                            Name = "Kızılırmak Teknik Üniversitesi",
+                            ShortName = "KIZTÜ",
+                            SubscriberNoLabel = "Öğrenci No"
+                        },
+                        new
+                        {
+                            Id = 22,
+                            Category = "Education",
+                            IsActive = true,
+                            Name = "Ege Kıyı Üniversitesi",
+                            ShortName = "EKÜ",
+                            SubscriberNoLabel = "Öğrenci No"
+                        },
+                        new
+                        {
+                            Id = 23,
+                            Category = "Education",
+                            IsActive = true,
+                            Name = "Marmara Bilim Üniversitesi",
+                            ShortName = "MBÜ",
+                            SubscriberNoLabel = "Öğrenci No"
+                        });
+                });
+
+            modelBuilder.Entity("SecureWallet.Api.Models.PaidBill", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<int>("BillerId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("PaidAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Period")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("SubscriberNo")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<int>("TransactionId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TransactionId");
+
+                    b.HasIndex("BillerId", "SubscriberNo", "Period")
+                        .IsUnique();
+
+                    b.ToTable("PaidBills", t =>
+                        {
+                            t.HasCheckConstraint("CK_PaidBills_Amount_Positive", "\"Amount\" > 0");
+
+                            t.HasCheckConstraint("CK_PaidBills_Period", "\"Period\" BETWEEN 200001 AND 299912");
                         });
                 });
 
@@ -300,9 +526,9 @@ namespace SecureWallet.Api.Migrations
                         {
                             t.HasCheckConstraint("CK_Transactions_Amount_Positive", "\"Amount\" > 0");
 
-                            t.HasCheckConstraint("CK_Transactions_Payment_Biller", "(\"Type\" = 'Payment'\r\n    AND \"BillerId\" IS NOT NULL AND \"SubscriberNo\" IS NOT NULL)\r\nOR (\"Type\" <> 'Payment' AND \"BillerId\" IS NULL)");
+                            t.HasCheckConstraint("CK_Transactions_Payment_Biller", "(\"Type\" = 'Payment'\n    AND \"BillerId\" IS NOT NULL AND \"SubscriberNo\" IS NOT NULL)\nOR (\"Type\" <> 'Payment' AND \"BillerId\" IS NULL)");
 
-                            t.HasCheckConstraint("CK_Transactions_Type_Wallets", "(\"Type\" = 'Deposit'\r\n    AND \"SenderWalletId\" IS NULL AND \"ReceiverWalletId\" IS NOT NULL)\r\nOR (\"Type\" IN ('Withdraw', 'Payment')\r\n    AND \"SenderWalletId\" IS NOT NULL AND \"ReceiverWalletId\" IS NULL)\r\nOR (\"Type\" = 'Transfer'\r\n    AND \"SenderWalletId\" IS NOT NULL AND \"ReceiverWalletId\" IS NOT NULL\r\n    AND \"SenderWalletId\" <> \"ReceiverWalletId\")");
+                            t.HasCheckConstraint("CK_Transactions_Type_Wallets", "(\"Type\" = 'Deposit'\n    AND \"SenderWalletId\" IS NULL AND \"ReceiverWalletId\" IS NOT NULL)\nOR (\"Type\" IN ('Withdraw', 'Payment')\n    AND \"SenderWalletId\" IS NOT NULL AND \"ReceiverWalletId\" IS NULL)\nOR (\"Type\" = 'Transfer'\n    AND \"SenderWalletId\" IS NOT NULL AND \"ReceiverWalletId\" IS NOT NULL\n    AND \"SenderWalletId\" <> \"ReceiverWalletId\")");
                         });
                 });
 
@@ -409,6 +635,25 @@ namespace SecureWallet.Api.Migrations
                         {
                             t.HasCheckConstraint("CK_Wallets_Balance_NonNegative", "\"Balance\" >= 0");
                         });
+                });
+
+            modelBuilder.Entity("SecureWallet.Api.Models.PaidBill", b =>
+                {
+                    b.HasOne("SecureWallet.Api.Models.Biller", "Biller")
+                        .WithMany()
+                        .HasForeignKey("BillerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SecureWallet.Api.Models.Transaction", "Transaction")
+                        .WithMany()
+                        .HasForeignKey("TransactionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Biller");
+
+                    b.Navigation("Transaction");
                 });
 
             modelBuilder.Entity("SecureWallet.Api.Models.RefreshToken", b =>

@@ -6,17 +6,24 @@ namespace SecureWallet.Api.Dtos;
 // Sayısal alanlar [JsonRequired]: eksik gönderilirse 0 kabul edilmez, 400 döner.
 // SaveForLater isteğe bağlı olduğu için nullable (gönderilmezse "kaydetme").
 
-public record PayBillRequest(
+/// <summary>
+/// Fatura sorgulama. Abone no URL'de değil gövdede gider: istek günlüğüne
+/// (yol + durum kodu) kişisel veri düşmesin.
+/// </summary>
+public record BillInquiryRequest(
+    [property: JsonRequired] int BillerId,
+    string SubscriberNo);
+
+/// <summary>
+/// Seçilen faturaları öder. Tutar istemciden alınmaz; faturalardan hesaplanır.
+/// Faturalar en eskisinden başlanarak sırayla seçilmelidir.
+/// </summary>
+public record PayBillsRequest(
     [property: JsonRequired] int BillerId,
     string SubscriberNo,
-    [property: JsonRequired] decimal Amount,
-    string? Description,
+    IReadOnlyList<int>? BillIds,
     bool? SaveForLater = null,
     string? Nickname = null);
-
-public record PaySavedRequest(
-    [property: JsonRequired] decimal Amount,
-    string? Description);
 
 public record CreateSavedPaymentRequest(
     [property: JsonRequired] int BillerId,
@@ -24,7 +31,39 @@ public record CreateSavedPaymentRequest(
     string Nickname);
 
 // ---- Yanıtlar ----
-public record BillerDto(int Id, string Name, string Category, string SubscriberNoLabel);
+
+/// <summary>Fatura türü. RequiresCity: kurum seçmeden önce şehir seçilmeli mi.</summary>
+public record BillCategoryDto(string Code, string Name, bool RequiresCity);
+
+public record BillerDto(
+    int Id,
+    string Name,
+    string ShortName,
+    string Category,
+    string? City,
+    string SubscriberNoLabel);
+
+/// <summary>Ödenmemiş fatura. Id ödeme isteğinde geri gönderilir.</summary>
+/// <param name="Period">"2026-10" biçiminde dönem.</param>
+public record BillDto(
+    int Id,
+    string Period,
+    string Description,
+    decimal Amount,
+    DateOnly DueDate,
+    bool IsOverdue);
+
+/// <summary>
+/// Sorgu sonucu. HolderName maskelidir ("Ay*** Yı***").
+/// Bills boşsa arayüz "Borç bulunamadı" gösterir. Faturalar en eskiden yeniye sıralıdır.
+/// </summary>
+public record BillInquiryDto(
+    int BillerId,
+    string BillerName,
+    string SubscriberNo,
+    string HolderName,
+    IReadOnlyList<BillDto> Bills,
+    decimal TotalAmount);
 
 public record SavedPaymentDto(
     int Id,

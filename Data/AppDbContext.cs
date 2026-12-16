@@ -14,6 +14,7 @@ public class AppDbContext : DbContext
     public DbSet<Biller> Billers { get; set; }
     public DbSet<SavedPayment> SavedPayments { get; set; }
     public DbSet<RefreshToken> RefreshTokens { get; set; }
+    public DbSet<PaidBill> PaidBills { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -115,18 +116,79 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<Biller>(e =>
         {
             e.Property(b => b.Name).HasMaxLength(100).IsRequired();
+            e.Property(b => b.ShortName).HasMaxLength(20).IsRequired();
             e.Property(b => b.Category).HasConversion<string>().HasMaxLength(20);
+            e.Property(b => b.City).HasMaxLength(30);
             e.Property(b => b.SubscriberNoLabel).HasMaxLength(30).IsRequired();
             e.HasIndex(b => b.Name).IsUnique();
+            e.HasIndex(b => new { b.Category, b.City }); // tür + şehir listesi için
 
-            // Örnek kurumlar (kurgusal isimler). Migration ile veritabanına eklenir.
+            // DEMO VERİSİ: kurum adları kurgusaldır, gerçek kurumlarla ilgisi yoktur.
+            // 1-6 numaralı kayıtlar eski sürümden kalır; geçmiş işlemler bu Id'lere bağlı olduğu için
+            // Id'leri korunup şehir/ad bilgileri güncellendi.
             e.HasData(
-                new Biller { Id = 1, Name = "Kent Elektrik Dağıtım", Category = BillerCategory.Electricity, SubscriberNoLabel = "Tesisat No" },
-                new Biller { Id = 2, Name = "Şehir Su İdaresi", Category = BillerCategory.Water, SubscriberNoLabel = "Abone No" },
-                new Biller { Id = 3, Name = "Anadolu Doğalgaz", Category = BillerCategory.NaturalGas, SubscriberNoLabel = "Abone No" },
-                new Biller { Id = 4, Name = "HızlıNet İnternet", Category = BillerCategory.Internet, SubscriberNoLabel = "Hizmet No" },
-                new Biller { Id = 5, Name = "Mavi Mobil", Category = BillerCategory.MobilePhone, SubscriberNoLabel = "Telefon No" },
-                new Biller { Id = 6, Name = "Üniversite Harç Ödemeleri", Category = BillerCategory.Education, SubscriberNoLabel = "Öğrenci No" });
+                // Elektrik (şehre bağlı)
+                Seed(1, "Ankara Kent Elektrik Dağıtım", "AKEDAŞ", BillerCategory.Electricity, "Ankara", "Tesisat No"),
+                Seed(7, "Boğaziçi Kent Elektrik Dağıtım", "BKEDAŞ", BillerCategory.Electricity, "İstanbul", "Tesisat No"),
+                Seed(8, "Ege Körfez Elektrik Dağıtım", "EKEDAŞ", BillerCategory.Electricity, "İzmir", "Tesisat No"),
+                Seed(9, "Amanos Elektrik Dağıtım", "AMEDAŞ", BillerCategory.Electricity, "Hatay", "Tesisat No"),
+
+                // Su (şehre bağlı)
+                Seed(2, "Ankara Kent Su İdaresi", "AKSU", BillerCategory.Water, "Ankara", "Abone No"),
+                Seed(10, "Marmara Kent Su İdaresi", "MKSU", BillerCategory.Water, "İstanbul", "Abone No"),
+                Seed(11, "Körfez Su ve Kanal İdaresi", "KÖSKİ", BillerCategory.Water, "İzmir", "Abone No"),
+                Seed(12, "Asi Vadisi Su İdaresi", "AVSU", BillerCategory.Water, "Hatay", "Abone No"),
+
+                // Doğalgaz (şehre bağlı)
+                Seed(3, "Ankara Kent Doğalgaz", "AKGAZ", BillerCategory.NaturalGas, "Ankara", "Abone No"),
+                Seed(13, "Marmara Doğalgaz Dağıtım", "MARGAZ", BillerCategory.NaturalGas, "İstanbul", "Abone No"),
+                Seed(14, "Kordon Doğalgaz", "KORGAZ", BillerCategory.NaturalGas, "İzmir", "Abone No"),
+                Seed(15, "Amanos Doğalgaz", "AMGAZ", BillerCategory.NaturalGas, "Hatay", "Abone No"),
+
+                // İnternet
+                Seed(4, "HızlıNet İnternet", "HIZLINET", BillerCategory.Internet, null, "Hizmet No"),
+                Seed(16, "FiberYol İnternet", "FIBERYOL", BillerCategory.Internet, null, "Hizmet No"),
+                Seed(17, "Anadolu Net", "ANADOLUNET", BillerCategory.Internet, null, "Hizmet No"),
+                Seed(18, "Kuzey Telekom İnternet", "KUZEYTEL", BillerCategory.Internet, null, "Hizmet No"),
+
+                // GSM
+                Seed(5, "Mavi Mobil", "MAVİ", BillerCategory.MobilePhone, null, "Telefon No"),
+                Seed(19, "Yıldız GSM", "YILDIZ", BillerCategory.MobilePhone, null, "Telefon No"),
+                Seed(20, "Turuncu Telekom", "TURUNCU", BillerCategory.MobilePhone, null, "Telefon No"),
+
+                // Eğitim (anlaşmalı üniversiteler)
+                Seed(6, "Asi Vadisi Üniversitesi", "AVÜ", BillerCategory.Education, null, "Öğrenci No"),
+                Seed(21, "Kızılırmak Teknik Üniversitesi", "KIZTÜ", BillerCategory.Education, null, "Öğrenci No"),
+                Seed(22, "Ege Kıyı Üniversitesi", "EKÜ", BillerCategory.Education, null, "Öğrenci No"),
+                Seed(23, "Marmara Bilim Üniversitesi", "MBÜ", BillerCategory.Education, null, "Öğrenci No"));
+        });
+
+        modelBuilder.Entity<PaidBill>(e =>
+        {
+            e.Property(p => p.SubscriberNo).HasMaxLength(30).IsRequired();
+            e.Property(p => p.Amount).HasPrecision(18, 2);
+
+            // Aynı fatura (kurum + abone + dönem) bir kez ödenebilir. Eşzamanlı iki ödemede
+            // ikincisi bu index'e takılır ve hiçbir değişiklik kaydedilmez.
+            e.HasIndex(p => new { p.BillerId, p.SubscriberNo, p.Period }).IsUnique();
+            e.HasIndex(p => p.TransactionId);
+
+            // Finansal kayıt: kurum ya da işlem silinse bile ödeme bilgisi korunur.
+            e.HasOne(p => p.Biller)
+                .WithMany()
+                .HasForeignKey(p => p.BillerId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            e.HasOne(p => p.Transaction)
+                .WithMany()
+                .HasForeignKey(p => p.TransactionId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            e.ToTable(t =>
+            {
+                t.HasCheckConstraint("CK_PaidBills_Amount_Positive", "\"Amount\" > 0");
+                t.HasCheckConstraint("CK_PaidBills_Period", "\"Period\" BETWEEN 200001 AND 299912");
+            });
         });
 
         modelBuilder.Entity<SavedPayment>(e =>
@@ -174,4 +236,7 @@ public class AppDbContext : DbContext
             e.HasIndex(a => a.Timestamp);
         });
     }
+
+    private static Biller Seed(int id, string name, string shortName, BillerCategory category, string? city, string label) =>
+        new() { Id = id, Name = name, ShortName = shortName, Category = category, City = city, SubscriberNoLabel = label };
 }

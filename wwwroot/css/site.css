@@ -97,6 +97,11 @@ table.tx th { color: var(--muted); font-weight: 600; }
 .list .grow { flex: 1; min-width: 140px; }
 .list input { width: 110px; margin: 0; }
 
+.list input[type=checkbox] { width: auto; }
+.list li.overdue { color: var(--out); }
+.inquiry { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.badge { font-size: 0.75rem; font-weight: 600; vertical-align: middle; padding: 2px 8px; border-radius: 999px; background: #fff4d6; color: #8a5a00; }
+
 .pager { display: flex; gap: 12px; align-items: center; justify-content: center; margin-top: 16px; }
 
 /* Renkler ve küçük yardımcılar */
