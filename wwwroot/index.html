@@ -40,14 +40,20 @@
       </div>
 
       <form id="login-form" class="card">
-        <label>E-posta <input name="email" type="email" autocomplete="username" required></label>
+        <label>TC kimlik no veya e-posta <input name="identifier" autocomplete="username" required maxlength="256"></label>
         <label>Şifre <input name="password" type="password" autocomplete="current-password" required></label>
         <button type="submit">Giriş yap</button>
       </form>
 
       <form id="register-form" class="card" hidden>
-        <label>Kullanıcı adı <input name="username" autocomplete="username" required minlength="3" maxlength="50" pattern="[a-zA-Z0-9_]+"
-               title="3-50 karakter; harf, rakam ve alt çizgi"></label>
+        <div class="row">
+          <label class="grow">Ad <input name="firstName" autocomplete="given-name" required minlength="2" maxlength="50"></label>
+          <label class="grow">Soyad <input name="lastName" autocomplete="family-name" required minlength="2" maxlength="50"></label>
+        </div>
+        <label>TC kimlik no <input name="nationalId" inputmode="numeric" autocomplete="off" required
+               minlength="11" maxlength="11" pattern="[1-9][0-9]{10}" title="11 haneli, 0 ile başlamayan TC kimlik numarası"></label>
+        <label>Doğum tarihi <input name="birthDate" type="date" required></label>
+        <label>Cep telefonu <input name="phone" type="tel" autocomplete="tel" required placeholder="5XX XXX XX XX"></label>
         <label>E-posta <input name="email" type="email" autocomplete="email" required></label>
         <label>Şifre <input name="password" type="password" autocomplete="new-password" required minlength="8"
                title="En az 8 karakter, en az bir harf ve bir rakam"></label>
@@ -110,7 +116,7 @@
       <p id="transfer-limit" class="muted"></p>
       <div class="grid two">
         <form id="transfer-form" class="card">
-          <label>Alıcı (kullanıcı adı, e-posta veya cüzdan no)
+          <label>Alıcı (cep telefonu, e-posta veya cüzdan no)
             <span class="row">
               <input name="recipient" required autocomplete="off">
               <button id="verify-recipient" type="button" class="secondary">Doğrula</button>

@@ -10,12 +10,12 @@
 //   Böylece iki sekme aynı refresh token'ı aynı anda kullanıp "tekrar kullanım" sayılmaz.
 // - API'den gelen hiçbir metin innerHTML ile yazılmaz; hep textContent/createElement kullanılır (XSS).
 
-const STORAGE = { refresh: "sw.refreshToken", user: "sw.username" };
+const STORAGE = { refresh: "sw.refreshToken", user: "sw.fullName" };
 
 const session = {
   accessToken: null,
   refreshToken: sessionStorage.getItem(STORAGE.refresh),
-  username: sessionStorage.getItem(STORAGE.user)
+  fullName: sessionStorage.getItem(STORAGE.user)
 };
 
 const TYPE_LABELS = { Deposit: "Para yatırma", Withdraw: "Para çekme", Transfer: "Transfer", Payment: "Fatura ödemesi" };
@@ -113,13 +113,13 @@ async function api(path, { method = "GET", body, raw = false } = {}, canRetry = 
 function saveSession(login) {
   session.accessToken = login.accessToken;
   session.refreshToken = login.refreshToken; // her yenilemede YENİ token gelir, eskisi geçersizdir
-  session.username = login.username;
+  session.fullName = login.fullName;
   sessionStorage.setItem(STORAGE.refresh, login.refreshToken);
-  sessionStorage.setItem(STORAGE.user, login.username);
+  sessionStorage.setItem(STORAGE.user, login.fullName);
 }
 
 function clearSession() {
-  session.accessToken = session.refreshToken = session.username = null;
+  session.accessToken = session.refreshToken = session.fullName = null;
   sessionStorage.removeItem(STORAGE.refresh);
   sessionStorage.removeItem(STORAGE.user);
 }
@@ -261,9 +261,9 @@ async function loadTransfer() {
 
   $("#recent-recipients").replaceChildren(...(recents.length > 0
     ? recents.map(r => el("li", {},
-        el("span", { class: "grow" }, r.username),
+        el("span", { class: "grow" }, r.maskedName, el("br"), el("span", { class: "small muted" }, r.walletNumber)),
         el("span", { class: "small muted" }, `${r.transferCount} transfer`),
-        el("button", { type: "button", class: "link", onclick: () => pickRecipient(r.username) }, "Seç")))
+        el("button", { type: "button", class: "link", onclick: () => pickRecipient(r.walletNumber) }, "Seç")))
     : [el("li", { class: "muted" }, "Henüz kimseye para göndermediniz.")]));
 }
 
@@ -289,8 +289,9 @@ async function verifyRecipient() {
   }
 }
 
-function pickRecipient(username) {
-  $("#transfer-form").elements.recipient.value = username;
+// Son alıcı seçilince cüzdan numarası yazılır: alıcının telefonu/e-postası arayüze hiç gelmez.
+function pickRecipient(walletNumber) {
+  $("#transfer-form").elements.recipient.value = walletNumber;
   void verifyRecipient(); // hatalar verifyRecipient içinde yakalanıyor; sonucu bilerek beklenmiyor
 }
 
@@ -447,7 +448,7 @@ async function route() {
 
   document.querySelectorAll("[data-view]").forEach(section => { section.hidden = section.dataset.view !== view; });
   $("#topbar").hidden = !loggedIn;
-  $("#current-user").textContent = session.username ?? "";
+  $("#current-user").textContent = session.fullName ?? "";
   document.querySelectorAll("#nav a").forEach(link => link.classList.toggle("active", link.hash === `#/${view}`));
 
   try {
@@ -467,14 +468,16 @@ function bindEvents() {
   }));
 
   handleSubmit($("#login-form"), async values => {
-    const login = await api("/api/auth/login", { method: "POST", body: { email: values.email, password: values.password } });
+    const login = await api("/api/auth/login", { method: "POST", body: { identifier: values.identifier.trim(), password: values.password } });
     saveSession(login);
     location.hash = "#/home";
   });
 
   handleSubmit($("#register-form"), async values => {
+    // Doğum tarihi "yyyy-mm-dd" olarak gider (API'de DateOnly). TC algoritması, 18 yaş ve telefon
+    // biçimi sunucuda da kontrol edilir; tarayıcıdaki kontroller sadece kullanıcıya erken uyarı içindir.
     await api("/api/auth/register", { method: "POST", body: values });
-    const login = await api("/api/auth/login", { method: "POST", body: { email: values.email, password: values.password } });
+    const login = await api("/api/auth/login", { method: "POST", body: { identifier: values.email, password: values.password } });
     saveSession(login);
     toast("Hesabınız oluşturuldu, hoş geldiniz!", "success");
     location.hash = "#/home";

@@ -62,6 +62,8 @@ label.check { display: flex; gap: 8px; align-items: center; }
 label.check input { width: auto; margin: 0; }
 .row { display: flex; gap: 8px; margin-top: 4px; }
 .row input { margin-top: 0; }
+.row > label.grow { flex: 1; }
+.row > label.grow input { margin-top: 4px; }
 
 button {
   font: inherit; cursor: pointer; border: 0; border-radius: 8px;
