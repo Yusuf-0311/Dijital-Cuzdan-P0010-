@@ -6,7 +6,7 @@
 ```bash
 cp .env.example .env        # sonra .env içindeki POSTGRES_PASSWORD'ü değiştir
 docker compose down         # eski (şifresi repoda olan) konteyner varsa temizler
-docker compose up -d
+docker compose up -d db     # sadece veritabanı; uygulamayı aşağıda "dotnet run" çalıştırır
 ```
 
 ## 2) Bağlantı dizesini user-secrets'a yaz
@@ -15,16 +15,19 @@ docker compose up -d
 dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5432;Database=SecureWalletDB;Username=wallet_admin;Password=<SIFRE>"
 ```
 
-## 3) Migration uygula
+JWT imza anahtarı ile TC kimlik no özetinin anahtarı da aynı yerde tutulur. İkisi birbirinden farklı,
+rastgele ve en az 32 karakter olmalıdır (üretmek için: `openssl rand -base64 48`); biri eksikse uygulama bilerek açılmaz:
 ```bash
-dotnet ef database update
+dotnet user-secrets set "Jwt:Key" "<rastgele anahtar 1>"
+dotnet user-secrets set "Security:NationalIdKey" "<rastgele anahtar 2>"
 ```
 
-> JWT gizli anahtarı da aynı şekilde user-secrets ile tutulmalı:
-> `dotnet user-secrets set "Jwt:Key" "<en az 32 karakterlik rastgele anahtar>"`
-
-> TC kimlik no özetinin anahtarı da (JWT anahtarından farklı olmalı):
-> `dotnet user-secrets set "Security:NationalIdKey" "<en az 32 karakterlik rastgele anahtar>"`
+## 3) Tabloları oluştur ve çalıştır
+```bash
+dotnet tool install --global dotnet-ef --version 8.*   # bir kez
+dotnet ef database update
+dotnet run
+```
 
 ## Docker ile tek komutta çalıştırma (veritabanı + API + web arayüzü)
 

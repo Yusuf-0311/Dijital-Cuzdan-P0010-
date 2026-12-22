@@ -1,6 +1,33 @@
-@SecureWallet.Api_HostAddress = http://localhost:5291
+# Örnek istekler (VS Code REST Client, Visual Studio veya Rider ile çalışır).
+# "dotnet run" ile açılan adres. Docker ile çalıştırıldıysa: http://localhost:8080
+@host = http://localhost:5291
 
-GET {{SecureWallet.Api_HostAddress}}/weatherforecast/
-Accept: application/json
+# Girişten dönen accessToken buraya yazılır (15 dakika geçerlidir). Dosyayı token ile commit'leme.
+@token = buraya_access_token
 
-###
+### Sağlık kontrolü (token gerekmez)
+GET {{host}}/health/ready
+
+### Giriş: TC kimlik no veya e-posta
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{ "identifier": "ali@ornek.com", "password": "buraya_sifre" }
+
+### Ana sayfa özeti: bakiye, son 5 işlem, bu ayın gelen/giden toplamı
+GET {{host}}/api/wallet/summary
+Authorization: Bearer {{token}}
+
+### Para yatır
+POST {{host}}/api/wallet/deposit
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "amount": 1000, "description": "Demo" }
+
+### Fatura sorgula (2 gecikmiş + 1 güncel fatura; bkz. README "Demo verisi")
+POST {{host}}/api/payments/inquiry
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "billerId": 12, "subscriberNo": "1000002" }

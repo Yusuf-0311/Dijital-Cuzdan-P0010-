@@ -1,5 +1,6 @@
 using System.Reflection;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.RateLimiting;
 using SecureWallet.Api.Controllers;
 using SecureWallet.Api.Extensions;
@@ -32,6 +33,26 @@ public class SecurityHardeningTests
     }
 
     [Fact]
+    public async Task ErrorResponse_KeepsSecurityHeaders_AfterResponseIsCleared()
+    {
+        // UseExceptionHandler, 500 yazmadan önce yanıtı Response.Clear() ile temizler.
+        var middleware = new SecurityHeadersMiddleware(ctx =>
+        {
+            ctx.Response.Clear();
+            return Task.CompletedTask;
+        });
+        var response = new StartableResponseFeature();
+        var context = new DefaultHttpContext();
+        context.Features.Set<IHttpResponseFeature>(response);
+
+        await middleware.InvokeAsync(context);
+        await response.StartAsync(); // sunucunun yanıtı göndermeye başladığı an
+
+        Assert.Equal("DENY", response.Headers.XFrameOptions.ToString());
+        Assert.Equal("nosniff", response.Headers.XContentTypeOptions.ToString());
+    }
+
+    [Fact]
     public void RecipientLookup_IsRateLimited()
     {
         // Maskeli ad döndüren alıcı sorgusu sınırsız olursa sıralı cüzdan numaralarıyla isim toplanabilir.
@@ -41,5 +62,19 @@ public class SecurityHardeningTests
 
         Assert.NotNull(attribute);
         Assert.Equal(RateLimitPolicies.Inquiry, attribute.PolicyName);
+    }
+
+    /// <summary>DefaultHttpContext, OnStarting ile kaydedilen işleri çalıştırmaz; bu sınıf onları saklayıp elle çalıştırır.</summary>
+    private sealed class StartableResponseFeature : HttpResponseFeature
+    {
+        private readonly List<(Func<object, Task> Callback, object State)> _callbacks = new();
+
+        public override void OnStarting(Func<object, Task> callback, object state) => _callbacks.Add((callback, state));
+
+        public async Task StartAsync()
+        {
+            foreach (var (callback, state) in _callbacks)
+                await callback(state);
+        }
     }
 }
