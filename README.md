@@ -13,18 +13,37 @@ Bu proje **Yapay Zeka ile Yazılım Geliştirme** dersi kapsamında geliştirilm
 
 ## İçindekiler
 
-1. [Özellikler](#özellikler)
-2. [Kullanılan teknolojiler](#kullanılan-teknolojiler)
-3. [Mimari](#mimari)
-4. [Veri modeli](#veri-modeli)
-5. [Kurulum](#kurulum)
-6. [API uç noktaları](#api-uç-noktaları)
-7. [Testler](#testler)
-8. [Kod kalitesi ve güvenlik](#kod-kalitesi-ve-güvenlik)
-9. [Yapay zeka kullanımı](#yapay-zeka-kullanımı)
-10. [Karşılaşılan zorluklar ve çözümler](#karşılaşılan-zorluklar-ve-çözümler)
-11. [Geliştirme süreci](#geliştirme-süreci)
-12. [Ekip ve görev dağılımı](#ekip-ve-görev-dağılımı)
+1. [Ekran görüntüleri](#ekran-görüntüleri)
+2. [Özellikler](#özellikler)
+3. [Kullanılan teknolojiler](#kullanılan-teknolojiler)
+4. [Mimari](#mimari)
+5. [Veri modeli](#veri-modeli)
+6. [Kurulum](#kurulum)
+7. [API uç noktaları](#api-uç-noktaları)
+8. [Testler](#testler)
+9. [Kod kalitesi ve güvenlik](#kod-kalitesi-ve-güvenlik)
+10. [Yapay zeka kullanımı](#yapay-zeka-kullanımı)
+11. [Karşılaşılan zorluklar ve çözümler](#karşılaşılan-zorluklar-ve-çözümler)
+12. [Geliştirme süreci](#geliştirme-süreci)
+13. [Ekip ve görev dağılımı](#ekip-ve-görev-dağılımı)
+
+---
+
+## Ekran görüntüleri
+
+Görüntüler Docker ile çalışan uygulamadan (`http://localhost:8080`) alınmıştır. Kişi bilgileri, TC kimlik numarası ("Demo TC üret" ile üretildi) ve fatura kurumları kurgusaldır. Uygulamayı kendiniz çalıştırmak için bkz. [Kurulum](#kurulum).
+
+| Giriş: TC kimlik no veya e-posta | Kayıt: "Demo TC üret" algoritmaya uyan bir TC üretir |
+|---|---|
+| ![Giriş ekranı](docs/ekran/01-giris.png) | ![Kayıt formu](docs/ekran/02-kayit.png) |
+| **Ana sayfa:** bakiye, cüzdan numarası, aylık gelen/giden, günlük çıkış limiti | **Para yatır / çek** |
+| ![Ana sayfa](docs/ekran/03-ana-sayfa.png) | ![Para yatırma ve çekme](docs/ekran/04-para-cek-yatir.png) |
+| **Transfer:** alıcı doğrulanır; son alıcılar maskeli adla listelenir | **Alıcının ana sayfası:** gelen transfer |
+| ![Transfer](docs/ekran/05-transfer.png) | ![Gelen transfer](docs/ekran/06-gelen-transfer.png) |
+| **Fatura:** gecikmiş faturalar kırmızı; en eski fatura her zaman seçili | **PDF dekont:** abone no maskeli, tutar yazıyla |
+| ![Fatura sorgulama ve ödeme](docs/ekran/07-fatura.png) | ![PDF dekont](docs/ekran/08-dekont.png) |
+| **İşlem geçmişi:** tür ve tarih filtresi, her işlem için PDF dekont | |
+| ![İşlem geçmişi](docs/ekran/09-gecmis.png) | |
 
 ---
 
