@@ -28,7 +28,7 @@ internal sealed record ReceiptContent(
 /// <summary>
 /// Dekont PDF'i (QuestPDF). Banka dekontlarındaki yerleşim örnek alındı: başlık bilgileri,
 /// Borç/Alacak sütunlu işlem tablosu, tutar yazıyla ve işlem detayı. Dekontlar başkalarına
-/// iletilebildiği için karşı tarafın kullanıcı adı ve abone numarası maskelenir, işlem sonrası
+/// iletilebildiği için karşı tarafın ad soyadı ve abone numarası maskelenir, işlem sonrası
 /// bakiye yazılmaz. Yetki kontrolü burada değil, dekontu getiren serviste yapılır.
 /// </summary>
 public class ReceiptPdfGenerator : IReceiptPdfGenerator

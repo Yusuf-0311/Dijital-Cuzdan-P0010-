@@ -14,8 +14,21 @@ public sealed class SecurityHeadersMiddleware
 
     public Task InvokeAsync(HttpContext context)
     {
-        var headers = context.Response.Headers;
+        AddHeaders(context.Response.Headers);
 
+        // Beklenmeyen bir hatada UseExceptionHandler yanıtı (başlıklar dahil) temizleyip 500 yazar.
+        // Başlıklar bu yüzden yanıt gönderilmeden hemen önce bir kez daha eklenir.
+        context.Response.OnStarting(() =>
+        {
+            AddHeaders(context.Response.Headers);
+            return Task.CompletedTask;
+        });
+
+        return _next(context);
+    }
+
+    private static void AddHeaders(IHeaderDictionary headers)
+    {
         // Sayfa iframe içinde açılamaz: eski tarayıcılar X-Frame-Options'a, yenileri frame-ancestors'a bakar.
         headers.XFrameOptions = "DENY";
         headers.ContentSecurityPolicy = "frame-ancestors 'none'";
@@ -25,7 +38,5 @@ public sealed class SecurityHeadersMiddleware
 
         // Başka bir siteye gidilirken bu sitenin adresi (ve içindeki bilgi) gönderilmez.
         headers["Referrer-Policy"] = "no-referrer";
-
-        return _next(context);
     }
 }

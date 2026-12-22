@@ -148,6 +148,21 @@ public class WalletServiceTests
     }
 
     [Fact]
+    public async Task GetTransactions_WithHugePageNumber_ReturnsEmptyPage()
+    {
+        var user = await TestData.CreateUserWithWalletAsync(_fx);
+        await using var db = _fx.CreateDbContext();
+        var service = TestData.CreateWalletService(db);
+        await service.DepositAsync(user.UserId, 10m, null);
+
+        var result = await service.GetTransactionsAsync(user.UserId, new TransactionFilter(null, null, null, Page: int.MaxValue, PageSize: 100));
+
+        Assert.True(result.Success);
+        Assert.Empty(result.Data!.Items);
+        Assert.Equal(1, result.Data.TotalCount);
+    }
+
+    [Fact]
     public async Task GetReceipt_IsVisibleOnlyToParties()
     {
         var owner = await TestData.CreateUserWithWalletAsync(_fx);
