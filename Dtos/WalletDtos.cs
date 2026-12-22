@@ -11,7 +11,7 @@ public record MoneyRequest(
     string? Description);
 
 /// <summary>
-/// Recipient: alıcının e-postası veya kullanıcı adı (önerilen).
+/// Recipient: alıcının telefonu, e-postası veya cüzdan numarası (önerilen).
 /// ReceiverWalletId: alternatif olarak doğrudan cüzdan Id'si. İkisinden biri dolu olmalı.
 /// </summary>
 public record TransferRequest(

@@ -102,7 +102,9 @@ public class DatabaseConstraintTests
         db.Users.Add(new User { FirstName = "Eski", LastName = "Bir", Email = $"{Guid.NewGuid():N}@x.local", PasswordHash = "x" });
         db.Users.Add(new User { FirstName = "Eski", LastName = "Iki", Email = $"{Guid.NewGuid():N}@x.local", PasswordHash = "x" });
 
-        await db.SaveChangesAsync();
+        var savedCount = await db.SaveChangesAsync();
+
+        Assert.Equal(2, savedCount); // ikisi de kaydedildi, unique index hata vermedi
     }
 
     private static Transaction NewTransaction(

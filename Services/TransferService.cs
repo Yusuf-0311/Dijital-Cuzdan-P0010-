@@ -25,7 +25,7 @@ public class TransferService : ITransferService
         if (error is not null)
             return ServiceResult<TransactionDto>.Fail(ErrorCode.Validation, error);
 
-        // Alıcıyı bir kez çözümle (e-posta / kullanıcı adı / cüzdan Id).
+        // Alıcıyı bir kez çözümle (telefon / e-posta / cüzdan numarası veya doğrudan cüzdan Id).
         int receiverWalletId;
         if (!string.IsNullOrWhiteSpace(request.Recipient))
         {
@@ -40,7 +40,7 @@ public class TransferService : ITransferService
         }
         else
         {
-            return ServiceResult<TransactionDto>.Fail(ErrorCode.Validation, "Alıcı (e-posta, kullanıcı adı veya cüzdan Id) belirtilmelidir.");
+            return ServiceResult<TransactionDto>.Fail(ErrorCode.Validation, "Alıcı (telefon, e-posta veya cüzdan numarası) belirtilmelidir.");
         }
 
         var amount = request.Amount;

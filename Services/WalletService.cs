@@ -8,6 +8,12 @@ namespace SecureWallet.Api.Services;
 
 public class WalletService : IWalletService
 {
+    private const int MaxPageSize = 100;
+
+    // (sayfa - 1) * sayfa boyutu int sınırını aşarsa negatife döner ve PostgreSQL sorguyu reddeder (500).
+    // Üst sınır bunu önler; bu kadar büyük bir sayfa istenirse boş liste döner.
+    private const int MaxPage = int.MaxValue / MaxPageSize;
+
     private readonly AppDbContext _db;
     private readonly IAuditService _audit;
     private readonly WalletLimitOptions _limits;
@@ -201,8 +207,8 @@ public class WalletService : IWalletService
         if (wallet is null)
             return ServiceResult<PagedResult<TransactionDto>>.Fail(ErrorCode.NotFound, "Cüzdan bulunamadı.");
 
-        var page = Math.Max(filter.Page ?? 1, 1);
-        var pageSize = Math.Clamp(filter.PageSize ?? 20, 1, 100);
+        var page = Math.Clamp(filter.Page ?? 1, 1, MaxPage);
+        var pageSize = Math.Clamp(filter.PageSize ?? 20, 1, MaxPageSize);
         var walletId = wallet.Id;
 
         var query = _db.Transactions.AsNoTracking()

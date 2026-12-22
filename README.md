@@ -54,11 +54,11 @@ Görüntüler Docker ile çalışan uygulamadan (`http://localhost:8080`) alınm
 | Hesap | Ad, soyad, TC kimlik no (algoritmayla doğrulanır), doğum tarihi (18 yaş), cep telefonu ve e-posta ile kayıt; TC kimlik no veya e-posta ile giriş; JWT ile kimlik doğrulama, şifrelerin hash'lenerek saklanması, şifre değiştirme, art arda 5 hatalı girişte geçici hesap kilidi |
 | Oturum | Refresh token ile şifre sormadan oturum yenileme (her yenilemede yeni token), çalınan token'ın tespiti, çıkış |
 | Cüzdan | Kayıtta otomatik cüzdan oluşturma, bakiye görüntüleme |
-| Para hareketleri | Para yatırma, para çekme |
+| Para hareketleri | Para yatırma, para çekme; çekme ve giden transferler için günlük çıkış limiti |
 | Transfer | Cep telefonu, e-posta veya cüzdan numarası ile transfer; göndermeden önce maskeli alıcı onayı (`Yu*** Bı***`); son alıcılar listesi |
 | Fatura ödeme | Tür → (elektrik/su/doğalgazda) şehir → kurum → abone no ile sorgulama; abone adı maskeli, ödenmemiş faturalar son ödeme tarihiyle, gecikmişler işaretli. En eskiden başlayarak bir veya birkaç fatura tek işlemle ödenir; tutar sunucuda hesaplanır, aynı fatura iki kez ödenemez. Sık kullanılan ödemeler kaydedilir |
 | Geçmiş | Sayfalı işlem geçmişi; tip ve tarih aralığına göre filtreleme; karşı taraf ve işlem sonrası bakiye bilgisi |
-| Dekont | Referans numarasıyla işlem detayı (yalnızca işlemin tarafları görebilir) |
+| Dekont | Referans numarasıyla işlem detayı ve PDF dekont (yalnızca işlemin tarafları görebilir) |
 | Denetim | Tüm para hareketleri IP adresiyle birlikte denetim kaydına (audit log) yazılır |
 | Web arayüzü | Giriş/kayıt, ana sayfa (bakiye, cüzdan numarası, aylık gelen/giden, günlük limit), yatır/çek, transfer, faturalar, geçmiş ve PDF dekont, şifre değiştirme |
 
@@ -143,6 +143,7 @@ erDiagram
     Billers ||--o{ PaidBills : "kurum"
     Transactions ||--o{ PaidBills : "kapatır"
     Users ||--o{ AuditLogs : "işlem yapar"
+    Users ||--o{ RefreshTokens : "oturum"
 
     Users {
         int Id PK
@@ -154,7 +155,17 @@ erDiagram
         varchar Phone UK
         varchar Email UK
         varchar PasswordHash
+        int FailedLoginCount
+        timestamptz LockedUntil
         timestamptz CreatedAt
+    }
+    RefreshTokens {
+        int Id PK
+        int UserId FK
+        varchar TokenHash UK "SHA-256, token düz saklanmaz"
+        timestamptz ExpiresAt
+        timestamptz RevokedAt
+        varchar ReplacedByTokenHash
     }
     Wallets {
         int Id PK
@@ -235,6 +246,8 @@ cp .env.example .env            # POSTGRES_PASSWORD, JWT_KEY ve NATIONAL_ID_KEY'
 docker compose up -d --build
 ```
 
+`.env` için rastgele anahtar üretmek: `openssl rand -base64 48` (iki anahtar için ayrı ayrı çalıştırın). Windows'ta kullanılacak PowerShell komutu `.env.example` içinde yazılıdır. Anahtarlar değiştirilmezse uygulama bilerek açılmaz.
+
 Uygulama: **http://localhost:8080**. Veritabanı tabloları ilk açılışta oluşturulur. `docker compose ps` ile iki servisin `healthy` olduğu görülür.
 
 ### Geliştirme ortamı
@@ -277,6 +290,7 @@ Tüm cüzdan uç noktaları `Authorization: Bearer <token>` ister. Para hareketi
 | POST | `/api/auth/logout` | Kullanıcının bütün refresh token'larını iptal eder (204) |
 | POST | `/api/auth/change-password` | Şifre değiştirir (204); bütün oturumlar kapatılır. Mevcut şifre yanlışsa 400 |
 | GET | `/api/wallet` | Cüzdan, bakiye ve cüzdan numarası (`SW 0000 0422`) |
+| GET | `/api/wallet/summary` | Ana sayfa özeti: bakiye, son 5 işlem, bu ayın gelen/giden toplamı |
 | POST | `/api/wallet/deposit` | Para yatır `{ "amount": 100, "description": "..." }` |
 | POST | `/api/wallet/withdraw` | Para çek |
 | GET | `/api/wallet/limits` | Günlük çıkış limiti: limit, bugün kullanılan, kalan, sıfırlanma zamanı |
@@ -319,7 +333,7 @@ Sonucu abone numarasının **son hanesi** belirler:
 | 3 | `1000003` / `5321000003` / `20231003` | Borç bulunamadı |
 | Diğer | `9999999` / `5329999999` / `20239999` | "Böyle bir abone kaydı bulunmuyor." (üniversitede: "Bu üniversitede aktif öğrenci kaydı bulunamadı.") |
 
-Fatura dönemi bir önceki aydır, son ödeme tarihi dönemden sonraki ayın 26'sıdır. Tutar ve abone adı kurum + abone no + dönemden hesaplanır; her sorguda aynı çıkar. Ödenen faturalar kalıcıdır; demoyu baştan göstermek için başka bir abone no (ör. `1000012`) kullanılabilir.
+Fatura dönemi bir önceki aydır, son ödeme tarihi dönemden sonraki ayın 26'sıdır. Bu yüzden ayın 27'sinden ay sonuna kadar tablodaki "güncel" faturanın da süresi geçmiş olur ve gecikmiş görünür. Tutar ve abone adı kurum + abone no + dönemden hesaplanır; her sorguda aynı çıkar. Ödenen faturalar kalıcıdır; demoyu baştan göstermek için başka bir abone no (ör. `1000012`) kullanılabilir.
 
 Hata yanıtları RFC 7807 `ProblemDetails` biçimindedir:
 
@@ -361,13 +375,21 @@ Docker çalışıyor olmalıdır. Testler kendi geçici PostgreSQL konteynerleri
 | `Integration/PaymentServiceTests` | Şehir/kurum listeleri, fatura sorgulama (maskeli ad, gecikmiş fatura, borç yok, kayıt yok), en eskiden başlayarak ödeme, aynı faturanın iki kez ve aynı anda ödenememesi, yetersiz bakiye, kayıtlı ödemeler |
 | `Unit/DemoBillProviderTests` | Abone no biçimleri, son haneye göre senaryolar, dönem ve son ödeme tarihi (yıl geçişi dahil), tutarların her sorguda aynı çıkması |
 | `Unit/PersonalDataRulesTests`, `Integration/AuthServiceTests`, `Integration/AuthLoginTests` | TC algoritması, telefon biçimi, 18 yaş, ad maskeleme, TC'nin HMAC özetiyle saklanması; TC ile kayıt ve giriş, aynı TC/telefonla ikinci hesabın reddi, TC'nin loglara yazılmaması |
+| `Integration/RefreshTokenTests`, `Unit/TokenServiceTests`, `Unit/JwtSetupTests` | Token'ın yalnızca özetinin saklanması, her yenilemede eskisinin iptali, iptal edilmiş token tekrar gelince bütün oturumların kapanması; JWT imzası ve süresi, eksik veya kısa anahtarla uygulamanın açılmaması |
+| `Integration/AccountLockoutTests`, `Integration/ChangePasswordTests`, `Integration/AuthControllerTests` | 5 hatalı girişte kilit (paralel denemeler dahil), kilit süresi dolunca giriş; şifre değiştirme; HTTP kodları |
+| `Integration/DailyLimitTests`, `Unit/DailyLimitRulesTests` | Çekme ve transferin ortak limiti, faturanın sayılmaması, paralel isteklerle limitin aşılamaması, günün Türkiye saatiyle başlaması |
+| `Integration/WalletNumberFlowTests`, `Unit/WalletNumberTests` | Cüzdan numarasıyla transfer, kontrol hanesi tutmayan numaranın başka cüzdana gitmemesi |
+| `Integration/WalletSummaryTests` | Ana sayfa özeti: son 5 işlem ve aylık toplamlar |
+| `Integration/ReceiptPdfTests`, `Unit/ReceiptPdfGeneratorTests`, `Unit/AmountInWordsTests` | PDF dekontu yalnızca tarafların indirebilmesi, karşı taraf ve abone no maskesi, dekontta bakiye olmaması, tutarın yazıyla doğru yazılması |
+| `Integration/HealthCheckTests`, `Unit/HealthEndpointTests`, `Unit/RequestLoggingMiddlewareTests` | Veritabanı yokken 503 dönülmesi, hata ayrıntısının sızmaması; sorgu dizesinin loglanmaması |
+| `Unit/AuthRateLimitTests`, `Unit/CorsExtensionsTests`, `Unit/RegisterRequestValidationTests` | IP başına giriş sınırı, yalnızca izinli adreslere CORS, kayıt formunun alan kuralları |
 | `Integration/ConcurrencyTests` | Aynı anda iki çekimde bakiyenin bozulmaması, paralel yatırmalarda kayıp güncelleme olmaması, karşılıklı transferlerde toplam paranın korunması |
 | `Integration/DatabaseConstraintTests` | Negatif bakiye, sıfır tutar, alıcısız transfer, kurumsuz ödeme ve tekrarlı e-postanın veritabanınca reddedilmesi |
 | `Integration/ControllerTests` | Uç noktaların tamamı: kimliksiz istekte 401, başarılı akışlar, hata kodları (400/404/422) |
 | `Unit/ServiceResultExtensionsTests` | Her servis hata kodunun doğru HTTP durum koduna çevrilmesi |
 | `Unit/GlobalExceptionHandlerTests` | Beklenmeyen hatada 500 dönülmesi ve SQL/hata detayının istemciye sızmaması |
 | `Unit/RequestDtoTests` | Zorunlu sayısal alan eksik gönderildiğinde isteğin reddedilmesi (under-posting) |
-| `Unit/SecurityHardeningTests` | Her yanıta tarayıcı güvenlik başlıklarının eklenmesi, alıcı doğrulama ucunun hız sınırına bağlı olması |
+| `Unit/SecurityHardeningTests` | Her yanıta (500 hataları dahil) tarayıcı güvenlik başlıklarının eklenmesi, alıcı doğrulama ucunun hız sınırına bağlı olması |
 | `Unit/ClaimsPrincipalExtensionsTests`, `Unit/ServiceCollectionExtensionsTests` | JWT'den kullanıcı Id'si okuma; tüm servis kayıtlarının eksiksiz olması |
 
 Neden InMemory veritabanı değil? CHECK kısıtları, unique index'ler, `xmin` eşzamanlılık kontrolü ve transaction davranışı yalnızca gerçek PostgreSQL'de çalışır. Bu yüzden entegrasyon testleri Testcontainers ile gerçek PostgreSQL'e karşı çalıştırılır.
@@ -397,11 +419,11 @@ Uygulanan güvenlik önlemleri:
 - **Girdi doğrulama.** Tutar (pozitif, en fazla 2 ondalık, üst limit), açıklama uzunluğu, abone no formatı. Zorunlu sayısal alanlar `[JsonRequired]`: gönderilmezse sessizce `0` kabul edilmez, 400 döner (under-posting koruması).
 - **SQL injection yok.** Tüm sorgular EF Core üzerinden parametreli.
 - **Hata detayı sızdırılmaz.** `GlobalExceptionHandler` stack trace yerine genel mesaj ve `traceId` döner.
-- **Hız sınırı (rate limiting).** Para hareketlerinde kullanıcı başına, giriş/kayıt/token yenilemede IP başına dakikada 10 istek. Maskeli ad döndüren fatura sorgusu ve transfer alıcısı doğrulamada kullanıcı başına dakikada 30 istek: abone no veya sıralı cüzdan numaraları denenerek isim toplanamaz.
+- **Hız sınırı (rate limiting).** Para hareketlerinde kullanıcı başına, giriş/kayıt/token yenilemede IP başına dakikada 10 istek. Maskeli ad döndüren fatura sorgusu ve transfer alıcısı doğrulamada kullanıcı başına dakikada 30 istek: abone no veya sıralı cüzdan numaraları denenerek toplu isim toplanması zorlaşır.
 - **Web arayüzü.** Access token sadece bellekte, refresh token sekmeye özel `sessionStorage`'da tutulur. API'den gelen metin sayfaya `innerHTML` ile yazılmaz (XSS'e karşı) ve sayfada Content-Security-Policy vardır. Transferde para, kullanıcının doğrulayıp maskeli adını gördüğü cüzdana gider. Sunucu her yanıta `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'`, `X-Content-Type-Options: nosniff` ve `Referrer-Policy: no-referrer` başlıklarını ekler (`SecurityHeadersMiddleware`): site başka bir sayfanın içine gömülüp kullanıcıya fark ettirmeden tıklatılamaz (clickjacking).
 - **Docker.** Uygulama konteynerde root olmayan kullanıcıyla çalışır; gizli bilgiler imaja değil `.env` üzerinden ortam değişkenine girer.
 - **Günlük çıkış limiti.** Para çekme ve giden transferlerin toplamı günde 100.000 TRY'yi aşamaz (`WalletLimits:DailyOutgoingLimit` ayarı). Gün, Türkiye saatiyle 00:00'da sıfırlanır. Hesap ele geçirilse bile cüzdan bir günde boşaltılamaz. Eşzamanlı isteklerde limit, mevcut `xmin` + yeniden deneme mekanizmasıyla korunur.
-- **Alıcı onayında isim maskeleme.** Telefon veya e-postayla alıcının tam adı öğrenilemez (`Yu*** Bı***`).
+- **Alıcı onayında isim maskeleme.** Transferden önce alıcının yalnızca maskeli adı görünür (`Yu*** Bı***`); telefon veya e-posta sorgulanarak tam ad öğrenilemez. Transfer tamamlandıktan sonra iki taraf birbirinin tam adını işlem geçmişinde görür; PDF dekontta ad yine maskelidir.
 - **Denetim kaydı.** Her para hareketi IP ile `AuditLogs`'a yazılır.
 
 **Bilinçli tavizler (demo kapsamı)**
@@ -410,6 +432,7 @@ Uygulanan güvenlik önlemleri:
 - **Fatura kurumları ve borçlar** demo verisidir (bkz. "Demo verisi").
 - **HTTPS:** Docker'daki uygulama yerel demo için HTTP ile çalışır. Gerçek kurulumda önüne TLS sonlandıran bir ters proxy konur ve HSTS açılır; o durumda hız sınırının gerçek istemci IP'sini görmesi için `ForwardedHeaders` da yalnızca o proxy'ye güvenecek şekilde ayarlanır.
 - **Çıkış:** Çıkıştan veya şifre değişikliğinden sonra refresh token'lar hemen iptal edilir; elde kalan access token ise sunucuda saklanmadığı için en fazla 15 dakika daha geçerlidir.
+- **Transfer sonrası ad:** İşlem geçmişinde karşı tarafın tam adı göründüğü için, çok küçük bir tutar gönderen biri de alıcının tam adını öğrenebilir. Kullanıcı parasının kime gittiğini görebilsin diye bilerek böyle bırakıldı; transferler dakikada 10 istekle sınırlıdır ve her biri denetim kaydına yazılır.
 - **Hesap kilidi** bilerek tetiklenebilir; etkisi ve azaltma yolları 13. zorlukta.
 
 ## Yapay zeka kullanımı
