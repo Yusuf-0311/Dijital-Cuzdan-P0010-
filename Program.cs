@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using SecureWallet.Api.Data;
 using SecureWallet.Api.Extensions;
+using SecureWallet.Api.Middleware;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -40,6 +41,7 @@ if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
 
 app.UseRequestLogging();   // en dışta: hata yakalayıcının döndürdüğü 500 dahil her isteğin sonucunu loglar
 app.UseExceptionHandler(); // sonraki tüm middleware'lerin hatalarını yakalar
+app.UseMiddleware<SecurityHeadersMiddleware>(); // her yanıta tarayıcı güvenlik başlıkları (clickjacking, MIME tahmini)
 
 if (app.Environment.IsDevelopment())
 {

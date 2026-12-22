@@ -10,7 +10,10 @@ public static class RateLimitPolicies
     /// <summary>Para hareketi yapan uç noktalar (yatır, çek, transfer, öde).</summary>
     public const string Money = "money";
 
-    /// <summary>Fatura sorgulama: abone no deneyerek isim toplamaya karşı.</summary>
+    /// <summary>
+    /// Maskeli ad döndüren sorgular (fatura sorgusu, transfer alıcısı doğrulama): abone no veya
+    /// cüzdan numarası deneyerek isim toplamaya karşı.
+    /// </summary>
     public const string Inquiry = "inquiry";
 }
 
@@ -47,7 +50,7 @@ public static class ServiceCollectionExtensions
 
     /// <summary>
     /// Para hareketlerine hız sınırı: kullanıcı (yoksa IP) başına dakikada 10 istek;
-    /// fatura sorgulama için ayrıca dakikada 30 istek.
+    /// fatura sorgulama ve alıcı doğrulama için ayrıca dakikada 30 istek.
     /// Otomatik/kötüye kullanım amaçlı toplu isteklere karşı koruma. Aşılırsa 429 döner.
     /// </summary>
     public static IServiceCollection AddMoneyRateLimiting(this IServiceCollection services)
