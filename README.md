@@ -248,7 +248,7 @@ Ayrıntılar için [SETUP.md](SETUP.md) dosyasına bakın.
 
 ## API uç noktaları
 
-Tüm cüzdan uç noktaları `Authorization: Bearer <token>` ister. Para hareketi yapan uç noktalarda kullanıcı başına dakikada 10, fatura sorgulamada dakikada 30 istek sınırı vardır.
+Tüm cüzdan uç noktaları `Authorization: Bearer <token>` ister. Para hareketi yapan uç noktalarda kullanıcı başına dakikada 10, fatura sorgulama ve alıcı doğrulamada dakikada 30 istek sınırı vardır.
 
 | Metot | Yol | Açıklama |
 |---|---|---|
@@ -348,6 +348,7 @@ Docker çalışıyor olmalıdır. Testler kendi geçici PostgreSQL konteynerleri
 | `Unit/ServiceResultExtensionsTests` | Her servis hata kodunun doğru HTTP durum koduna çevrilmesi |
 | `Unit/GlobalExceptionHandlerTests` | Beklenmeyen hatada 500 dönülmesi ve SQL/hata detayının istemciye sızmaması |
 | `Unit/RequestDtoTests` | Zorunlu sayısal alan eksik gönderildiğinde isteğin reddedilmesi (under-posting) |
+| `Unit/SecurityHardeningTests` | Her yanıta tarayıcı güvenlik başlıklarının eklenmesi, alıcı doğrulama ucunun hız sınırına bağlı olması |
 | `Unit/ClaimsPrincipalExtensionsTests`, `Unit/ServiceCollectionExtensionsTests` | JWT'den kullanıcı Id'si okuma; tüm servis kayıtlarının eksiksiz olması |
 
 Neden InMemory veritabanı değil? CHECK kısıtları, unique index'ler, `xmin` eşzamanlılık kontrolü ve transaction davranışı yalnızca gerçek PostgreSQL'de çalışır. Bu yüzden entegrasyon testleri Testcontainers ile gerçek PostgreSQL'e karşı çalıştırılır.
@@ -361,7 +362,7 @@ Neden InMemory veritabanı değil? CHECK kısıtları, unique index'ler, `xmin` 
 | Dependabot | Güvenlik açığı olan bağımlılıklar için otomatik güncelleme PR'ı | `.github/dependabot.yml` |
 | `dotnet list package --vulnerable` | Açıklı paket varsa CI'ı kırar | `.github/workflows/ci.yml` |
 
-**Son durum (`develop`):** SonarCloud Quality Gate **geçti**, **0 açık sorun**, yeni kodda **%100 test kapsamı**, **%0 kod tekrarı**, 0 güvenlik bulgusu. İlk analizde 12 sorun ve %71,8 kapsam vardı; nasıl kapatıldığı aşağıdaki "Zorluklar" bölümünde (9-12. maddeler).
+**Durum:** SonarCloud kurulduktan sonra kod değiştiren her PR, kalite kapısı (yeni kodda en az %80 test kapsamı, yeni sorun yok) ve CodeQL geçmeden birleştirilmedi; örneğin web arayüzü PR'ı (#47) kapıdan geçemeyince düzeltildi. Güncel değerler sayfanın başındaki rozetlerdedir. İlk analizde 12 sorun ve %71,8 kapsam vardı; nasıl kapatıldığı aşağıdaki "Zorluklar" bölümünde (9-12. maddeler).
 
 Uygulanan güvenlik önlemleri:
 
@@ -377,12 +378,20 @@ Uygulanan güvenlik önlemleri:
 - **Girdi doğrulama.** Tutar (pozitif, en fazla 2 ondalık, üst limit), açıklama uzunluğu, abone no formatı. Zorunlu sayısal alanlar `[JsonRequired]`: gönderilmezse sessizce `0` kabul edilmez, 400 döner (under-posting koruması).
 - **SQL injection yok.** Tüm sorgular EF Core üzerinden parametreli.
 - **Hata detayı sızdırılmaz.** `GlobalExceptionHandler` stack trace yerine genel mesaj ve `traceId` döner.
-- **Hız sınırı (rate limiting).** Para hareketlerinde kullanıcı başına, giriş/kayıt/token yenilemede IP başına dakikada 10 istek.
-- **Web arayüzü.** Access token sadece bellekte, refresh token sekmeye özel `sessionStorage`'da tutulur. API'den gelen metin sayfaya `innerHTML` ile yazılmaz (XSS'e karşı) ve sayfada Content-Security-Policy vardır. Transferde para, kullanıcının doğrulayıp maskeli adını gördüğü cüzdana gider.
+- **Hız sınırı (rate limiting).** Para hareketlerinde kullanıcı başına, giriş/kayıt/token yenilemede IP başına dakikada 10 istek. Maskeli ad döndüren fatura sorgusu ve transfer alıcısı doğrulamada kullanıcı başına dakikada 30 istek: abone no veya sıralı cüzdan numaraları denenerek isim toplanamaz.
+- **Web arayüzü.** Access token sadece bellekte, refresh token sekmeye özel `sessionStorage`'da tutulur. API'den gelen metin sayfaya `innerHTML` ile yazılmaz (XSS'e karşı) ve sayfada Content-Security-Policy vardır. Transferde para, kullanıcının doğrulayıp maskeli adını gördüğü cüzdana gider. Sunucu her yanıta `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'`, `X-Content-Type-Options: nosniff` ve `Referrer-Policy: no-referrer` başlıklarını ekler (`SecurityHeadersMiddleware`): site başka bir sayfanın içine gömülüp kullanıcıya fark ettirmeden tıklatılamaz (clickjacking).
 - **Docker.** Uygulama konteynerde root olmayan kullanıcıyla çalışır; gizli bilgiler imaja değil `.env` üzerinden ortam değişkenine girer.
 - **Günlük çıkış limiti.** Para çekme ve giden transferlerin toplamı günde 100.000 TRY'yi aşamaz (`WalletLimits:DailyOutgoingLimit` ayarı). Gün, Türkiye saatiyle 00:00'da sıfırlanır. Hesap ele geçirilse bile cüzdan bir günde boşaltılamaz. Eşzamanlı isteklerde limit, mevcut `xmin` + yeniden deneme mekanizmasıyla korunur.
 - **Alıcı onayında isim maskeleme.** Telefon veya e-postayla alıcının tam adı öğrenilemez (`Yu*** Bı***`).
 - **Denetim kaydı.** Her para hareketi IP ile `AuditLogs`'a yazılır.
+
+**Bilinçli tavizler (demo kapsamı)**
+
+- **Para yatırma** gerçek bir ödeme altyapısına (kart, banka) bağlı değildir: tutar doğrulanıp bakiyeye eklenir (işlem başına en fazla 1.000.000 TRY). Gerçek bir sistemde bakiye, ödeme sağlayıcısının onayından sonra artırılır.
+- **Fatura kurumları ve borçlar** demo verisidir (bkz. "Demo verisi").
+- **HTTPS:** Docker'daki uygulama yerel demo için HTTP ile çalışır. Gerçek kurulumda önüne TLS sonlandıran bir ters proxy konur ve HSTS açılır; o durumda hız sınırının gerçek istemci IP'sini görmesi için `ForwardedHeaders` da yalnızca o proxy'ye güvenecek şekilde ayarlanır.
+- **Çıkış:** Çıkıştan veya şifre değişikliğinden sonra refresh token'lar hemen iptal edilir; elde kalan access token ise sunucuda saklanmadığı için en fazla 15 dakika daha geçerlidir.
+- **Hesap kilidi** bilerek tetiklenebilir; etkisi ve azaltma yolları 13. zorlukta.
 
 ## Yapay zeka kullanımı
 
@@ -390,7 +399,7 @@ Uygulanan güvenlik önlemleri:
 
 | Araç | Kim | Ne için kullanıldı |
 |---|---|---|
-| Claude (Anthropic) | Yusuf | Mevcut kodun incelenmesi ve eksiklerin tespiti; veritabanı şemasının güçlendirilmesi (FK, CHECK kısıtları, index'ler, eşzamanlılık); servis katmanı ve controller'ların ilk taslağı; test senaryolarının çıkarılması; CI/kalite araçlarının yapılandırılması; README taslağı |
+| Claude (Anthropic) | Yusuf | Mevcut kodun incelenmesi ve eksiklerin tespiti; veritabanı şemasının güçlendirilmesi (FK, CHECK kısıtları, index'ler, eşzamanlılık); servis katmanı ve controller'ların ilk taslağı; test senaryolarının çıkarılması; CI/kalite araçlarının yapılandırılması; günlük limit, PDF dekont ve cüzdan numarası; fatura sorgulama API'si ve demo veri kuralları; Kadir'in PR'larının incelenmesi; teslim öncesi güvenlik incelemesi; README taslağı |
 | Claude (Anthropic) | Kadir | Refresh token tasarımı ve testleri (rotation, çalınma tespiti, atomik iptal); web arayüzü; Docker paketleme; TC kimlik no ile kayıt/giriş (TC algoritması, HMAC ile saklama, veri koruyan migration) ve testleri; Dependabot PR'larındaki derleme hatasının (CS1705) analizi; README'nin güvenlik, kurulum ve zorluk bölümleri |
 
 **Nasıl çalıştık**
@@ -426,6 +435,8 @@ Uygulanan güvenlik önlemleri:
 | 13 | Hesap kilidi (5 hatalı girişte 15 dk) kaba kuvvet saldırısını durduruyor, ancak başkasının e-postasını bilen biri 5 yanlış şifreyle o hesabı bilerek kilitleyebiliyor. Ayrıca "hesap kilitli" yanıtı, e-postanın sistemde kayıtlı olduğunu belli ediyor (yalnızca 5 hatalı denemeden sonra). | Bilinçli bir taviz olarak kabul edildi ve etkisi azaltıldı: kilit kısa (15 dk) ve kendiliğinden açılıyor; giriş uç noktası IP başına dakikada 10 istekle sınırlı, bu da çok sayıda hesabı toplu kilitlemeyi yavaşlatıyor; hatalı giriş sayacı tek bir SQL `UPDATE` ile atomik artırıldığı için eşzamanlı isteklerle atlatılamıyor. Tam çözüm (CAPTCHA) proje kapsamı dışında bırakıldı. |
 | 14 | Dependabot'un EF Core Design/Tools güncellemesi (#36) derlemeyi kırdı: API projesi EF Core 8.0.34'e çıkarken test projesi 8.0.11'de kaldı (`CS1705`). | PR birleştirilmedi, gerekçesiyle kapatıldı. EF Core paketlerinin (API, test, Npgsql) birlikte yükseltilmesi gerektiği not edildi. Otomatik güncellemelerin de CI'dan geçmeden alınmamasının örneği. |
 | 15 | Yapay zekanın yazdığı web arayüzünde giriş sayfasında üst menü görünüyordu: CSS'teki `display: flex` kuralı HTML'deki `hidden` özelliğini eziyordu. | Tarayıcıda elle test sırasında fark edildi; `[hidden] { display: none !important; }` kuralıyla bütün sayfada düzeltildi. Otomatik testlerin kapsamadığı arayüz davranışının elle doğrulanması gerektiğinin örneği. |
+| 16 | İki branch'in migration'ları birleşince Windows'ta `dotnet ef migrations has-pending-model-changes` var olmayan bir model değişikliği gösterdi: çok satırlı CHECK kısıtlarının SQL metni Windows'ta `\r\n`, Linux'ta `\n` satır sonuyla okunuyordu. | Geçici bir migration ile farkın yalnızca satır sonu olduğu görüldü; `AppDbContext`'te bu kısıtların SQL'ine `.ReplaceLineEndings("\n")` eklendi. İki işletim sisteminde de aynı model üretiliyor. |
+| 17 | Teslim öncesi yapay zekayla yapılan son güvenlik incelemesinde iki eksik bulundu: (1) transfer alıcısını doğrulayan uçta hız sınırı yoktu; cüzdan numaraları sıralı ve kontrol hanesi hesaplanabilir olduğu için giriş yapmış biri bütün kullanıcıların maskeli adlarını toplayabilirdi. (2) Content-Security-Policy yalnızca `<meta>` etiketindeydi; tarayıcılar `frame-ancestors` kuralını meta etiketinde uygulamadığı için site başka bir sayfaya gömülebiliyordu (clickjacking). | Alıcı doğrulama, fatura sorgusuyla aynı sınıra (kullanıcı başına dakikada 30) bağlandı. Her yanıta `X-Frame-Options`, `frame-ancestors`, `nosniff` ve `Referrer-Policy` başlıklarını ekleyen `SecurityHeadersMiddleware` yazıldı. `SecurityHardeningTests` ile doğrulandı. |
 
 ## Geliştirme süreci
 
@@ -438,5 +449,5 @@ Uygulanan güvenlik önlemleri:
 
 | Üye | Sorumluluk |
 |---|---|
-| Yusuf | Veritabanı mimarisi, cüzdan bakiye yönetimi, transfer servisleri, fatura ödemeleri, işlem geçmişi ve dekont, günlük işlem limiti, PDF dekont, cüzdan numarası, sağlık kontrolü ve istek loglama, testler, CI, Dependabot/Sonar yapılandırması; zaman kalırsa: otomatik ödeme talimatı |
+| Yusuf | Veritabanı mimarisi, cüzdan bakiye yönetimi, transfer servisleri, fatura sorgulama ve ödeme API'si, işlem geçmişi ve dekont, günlük işlem limiti, PDF dekont, cüzdan numarası, sağlık kontrolü ve istek loglama, güvenlik başlıkları, testler, CI, Dependabot/Sonar yapılandırması, PR incelemeleri |
 | Kadir | Kimlik doğrulama (`AuthController`, JWT, şifre hash'leme, girdi doğrulama), TC kimlik no ile kayıt/giriş, hesap kilidi ve şifre değiştirme, refresh token, web arayüzü, Docker paketleme, PR incelemeleri |
