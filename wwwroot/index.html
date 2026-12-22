@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Sadece kendi sunucumuzdaki script/stil çalışabilir: araya sızdırılmış bir <script> (XSS) çalıştırılamaz. -->
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <title>SecureWallet</title>
+  <link rel="stylesheet" href="css/site.css">
+  <script src="js/app.js" defer></script>
+</head>
+<body>
+  <header id="topbar" class="topbar" hidden>
+    <div class="brand">SecureWallet</div>
+    <nav id="nav">
+      <a href="#/home">Ana sayfa</a>
+      <a href="#/money">Yatır / Çek</a>
+      <a href="#/transfer">Transfer</a>
+      <a href="#/payments">Faturalar</a>
+      <a href="#/history">Geçmiş</a>
+      <a href="#/profile">Profil</a>
+    </nav>
+    <div class="user">
+      <span id="current-user"></span>
+      <button id="logout-btn" type="button" class="link">Çıkış</button>
+    </div>
+  </header>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <main>
+    <!-- GİRİŞ / KAYIT -->
+    <section data-view="login" class="auth" hidden>
+      <h1>SecureWallet</h1>
+      <p class="muted">Dijital cüzdanınıza giriş yapın.</p>
+      <div class="tabs">
+        <button type="button" class="tab active" data-tab="login-form">Giriş</button>
+        <button type="button" class="tab" data-tab="register-form">Kayıt ol</button>
+      </div>
+
+      <form id="login-form" class="card">
+        <label>TC kimlik no veya e-posta <input name="identifier" autocomplete="username" required maxlength="256"></label>
+        <label>Şifre <input name="password" type="password" autocomplete="current-password" required></label>
+        <button type="submit">Giriş yap</button>
+      </form>
+
+      <form id="register-form" class="card" hidden>
+        <div class="row">
+          <label class="grow">Ad <input name="firstName" autocomplete="given-name" required minlength="2" maxlength="50"></label>
+          <label class="grow">Soyad <input name="lastName" autocomplete="family-name" required minlength="2" maxlength="50"></label>
+        </div>
+        <label>TC kimlik no
+          <span class="row">
+            <input name="nationalId" inputmode="numeric" autocomplete="off" required
+                   minlength="11" maxlength="11" pattern="[1-9][0-9]{10}" title="11 haneli, 0 ile başlamayan TC kimlik numarası">
+            <button id="demo-national-id" type="button" class="secondary" title="Algoritmaya uyan rastgele bir numara üretir (gerçek kişiye ait değildir)">Demo TC üret</button>
+          </span>
+        </label>
+        <label>Doğum tarihi <input name="birthDate" type="date" required></label>
+        <label>Cep telefonu <input name="phone" type="tel" autocomplete="tel" required placeholder="5XX XXX XX XX"></label>
+        <label>E-posta <input name="email" type="email" autocomplete="email" required></label>
+        <label>Şifre <input name="password" type="password" autocomplete="new-password" required minlength="8"
+               title="En az 8 karakter, en az bir harf ve bir rakam"></label>
+        <button type="submit">Kayıt ol</button>
+      </form>
+    </section>
+
+    <!-- ANA SAYFA -->
+    <section data-view="home" hidden>
+      <div class="grid">
+        <div class="card balance">
+          <div class="muted">Bakiye</div>
+          <div id="home-balance" class="big"></div>
+          <div class="wallet-no">
+            <span id="home-wallet-no"></span>
+            <button id="copy-wallet-no" type="button" class="link">Kopyala</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="muted">Bu ay</div>
+          <div>Gelen: <strong id="home-in" class="in"></strong></div>
+          <div>Giden: <strong id="home-out" class="out"></strong></div>
+        </div>
+        <div class="card">
+          <div class="muted">Günlük çıkış limiti</div>
+          <progress id="home-limit-bar" max="1" value="0"></progress>
+          <div id="home-limit-text" class="small"></div>
+        </div>
+      </div>
+      <h2>Son işlemler</h2>
+      <table class="tx">
+        <thead><tr><th>Tarih</th><th>İşlem</th><th>Açıklama</th><th class="num">Tutar</th><th class="num">Bakiye</th></tr></thead>
+        <tbody id="home-recent"></tbody>
+      </table>
+    </section>
+
+    <!-- PARA YATIR / ÇEK -->
+    <section data-view="money" hidden>
+      <h1>Para yatır / çek</h1>
+      <p id="money-limit" class="muted"></p>
+      <div class="grid two">
+        <form id="deposit-form" class="card">
+          <h2>Para yatır</h2>
+          <label>Tutar (TRY) <input name="amount" type="number" step="0.01" min="0.01" required></label>
+          <label>Açıklama <input name="description" maxlength="250"></label>
+          <button type="submit">Yatır</button>
+        </form>
+        <form id="withdraw-form" class="card">
+          <h2>Para çek</h2>
+          <label>Tutar (TRY) <input name="amount" type="number" step="0.01" min="0.01" required></label>
+          <label>Açıklama <input name="description" maxlength="250"></label>
+          <button type="submit">Çek</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- TRANSFER -->
+    <section data-view="transfer" hidden>
+      <h1>Para gönder</h1>
+      <p id="transfer-limit" class="muted"></p>
+      <div class="grid two">
+        <form id="transfer-form" class="card">
+          <label>Alıcı (cep telefonu, e-posta veya cüzdan no)
+            <span class="row">
+              <input name="recipient" required autocomplete="off">
+              <button id="verify-recipient" type="button" class="secondary">Doğrula</button>
+            </span>
+          </label>
+          <p id="recipient-info" class="info" hidden></p>
+          <label>Tutar (TRY) <input name="amount" type="number" step="0.01" min="0.01" required></label>
+          <label>Açıklama <input name="description" maxlength="250"></label>
+          <button id="transfer-submit" type="submit" disabled>Gönder</button>
+          <p class="small muted">Göndermeden önce alıcıyı doğrulayın; para doğrulanan cüzdana gider.</p>
+        </form>
+        <div class="card">
+          <h2>Son alıcılar</h2>
+          <ul id="recent-recipients" class="list"></ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- FATURALAR: tür → (şehir) → kurum → abone no → sorgu → faturaları seç → öde -->
+    <section data-view="payments" hidden>
+      <h1>Fatura öde <span class="badge">Demo verisi</span></h1>
+      <div class="grid two">
+        <div class="card">
+          <form id="inquiry-form">
+            <label>Fatura türü <select name="category" id="category-select" required></select></label>
+            <label id="city-field" hidden>Şehir <select name="city" id="city-select"></select></label>
+            <label>Kurum <select name="billerId" id="biller-select" required></select></label>
+            <label><span id="subscriber-label">Abone No</span> <input name="subscriberNo" id="subscriber-input" required maxlength="30" autocomplete="off"></label>
+            <button type="submit">Sorgula</button>
+          </form>
+
+          <div id="inquiry-result" class="inquiry" hidden>
+            <p id="inquiry-holder" class="info"></p>
+            <p id="inquiry-empty" class="muted" hidden>Borç bulunamadı.</p>
+            <form id="pay-bills-form">
+              <ul id="bill-list" class="list"></ul>
+              <p class="small muted">Faturalar en eskisinden başlayarak ödenir: ilk fatura her zaman seçilidir, seçim sondan geriye doğru kaldırılabilir.</p>
+              <p>Seçilen toplam: <strong id="bills-total"></strong></p>
+              <label class="check"><input name="saveForLater" type="checkbox" id="save-for-later"> Bu aboneliği kaydet</label>
+              <label id="nickname-field" hidden>Kayıt adı <input name="nickname" maxlength="50" placeholder="Ör. Ev suyu"></label>
+              <button type="submit">Seçilenleri öde</button>
+            </form>
+          </div>
+        </div>
+        <div class="card">
+          <h2>Kayıtlı ödemeler</h2>
+          <ul id="saved-payments" class="list"></ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- İŞLEM GEÇMİŞİ -->
+    <section data-view="history" hidden>
+      <h1>İşlem geçmişi</h1>
+      <form id="history-filter" class="filters">
+        <label>Tür
+          <select name="type">
+            <option value="">Tümü</option>
+            <option value="Deposit">Para yatırma</option>
+            <option value="Withdraw">Para çekme</option>
+            <option value="Transfer">Transfer</option>
+            <option value="Payment">Fatura ödemesi</option>
+          </select>
+        </label>
+        <label>Başlangıç <input name="from" type="date"></label>
+        <label>Bitiş <input name="to" type="date"></label>
+        <button type="submit">Filtrele</button>
+      </form>
+      <table class="tx">
+        <thead><tr><th>Tarih</th><th>İşlem</th><th>Açıklama</th><th class="num">Tutar</th><th class="num">Bakiye</th><th>Dekont</th></tr></thead>
+        <tbody id="history-rows"></tbody>
+      </table>
+      <div class="pager">
+        <button id="history-prev" type="button" class="secondary">‹ Önceki</button>
+        <span id="history-page"></span>
+        <button id="history-next" type="button" class="secondary">Sonraki ›</button>
+      </div>
+    </section>
+
+    <!-- PROFİL -->
+    <section data-view="profile" hidden>
+      <h1>Profil</h1>
+      <form id="password-form" class="card narrow">
+        <h2>Şifre değiştir</h2>
+        <label>Mevcut şifre <input name="currentPassword" type="password" autocomplete="current-password" required></label>
+        <label>Yeni şifre <input name="newPassword" type="password" autocomplete="new-password" required minlength="8"></label>
+        <label>Yeni şifre (tekrar) <input name="newPasswordAgain" type="password" autocomplete="new-password" required minlength="8"></label>
+        <button type="submit">Şifreyi değiştir</button>
+        <p class="small muted">Şifre değişince güvenliğiniz için bütün cihazlardaki oturumlar kapatılır.</p>
+      </form>
+    </section>
+  </main>
+</body>
+</html>
